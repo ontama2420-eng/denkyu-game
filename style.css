@@ -94,3 +94,90 @@ p { margin: 0; }
   font: 0.8rem monospace;
   pointer-events: none;
 }
+
+#layer-scene {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  background: #18120c;
+  z-index: 2;
+}
+
+#panel { z-index: 3; }
+.scene-placeholder, .scene-media, .scene-taps, .scene-retry {
+  position: absolute;
+}
+.scene-media { inset: 0; width: 100%; height: 100%; object-fit: contain; }
+.scene-placeholder {
+  display: grid;
+  place-content: center;
+  border-radius: 5%;
+  color: #18120c;
+  box-sizing: border-box;
+  font-size: clamp(0.6rem, 2.2vmin, 1.4rem);
+  text-align: center;
+  padding: 1%;
+}
+.scene-placeholder::after {
+  content: '';
+  position: absolute;
+  bottom: 3%;
+  left: 5%;
+  height: 3%;
+  width: calc(90% * var(--progress, 0));
+  background: #18120c88;
+  display: none;
+}
+.scene-debugging .scene-placeholder::after { display: block; }
+.placeholder-part::after { display: none !important; }
+.scene-placeholder[data-kind="image"] { border-radius: 0; }
+.scene-placeholder[data-kind="image"] .placeholder-label { display: none; }
+.placeholder-label { display: none; }
+.scene-debugging .placeholder-label { display: block; }
+.scene-taps { inset: 0; z-index: 100; pointer-events: none; }
+.scene-target, .scene-retry {
+  position: absolute;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  cursor: pointer;
+  pointer-events: auto;
+  touch-action: manipulation;
+}
+.scene-target:focus-visible, .scene-debugging .scene-target {
+  outline: 2px dashed #fff;
+  outline-offset: -2px;
+}
+.scene-retry { inset: 0; width: 100%; height: 100%; }
+.scene-debug {
+  position: absolute;
+  top: 1%;
+  left: 1%;
+  z-index: 110;
+  max-width: 95%;
+  white-space: pre-wrap;
+  pointer-events: none;
+  background: #000c;
+  color: #fff4d4;
+  padding: 0.3rem;
+  font: clamp(0.7rem, 1.6vmin, 0.85rem) / 1.5 monospace;
+}
+.scene-status {
+  position: absolute;
+  inset: 0;
+  z-index: 120;
+  display: grid;
+  place-content: center;
+  text-align: center;
+  pointer-events: none;
+}
+.scene-status:not(:empty) { background: #18120cee; pointer-events: auto; }
+.scene-status button {
+  padding: 0.7em 1.5em;
+  border: 0;
+  border-radius: 999px;
+  background: #ffdf8a;
+  color: #271b10;
+  min-height: 44px;
+}
+

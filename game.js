@@ -10,6 +10,10 @@
   const action = document.querySelector('#action');
   const coordinates = document.querySelector('#coordinates');
   const bufferedClips = new Map();
+  const layered = new LayerPlayer(stage, id => {
+    if (Object.hasOwn(ROOMS, id)) enterRoom(id);
+    else showPanel('おしまい', 'つづきは制作中です', 'もう一度遊ぶ', () => enterRoom('room1'));
+  });
   let room;
   let index = 0;
   let clip;
@@ -97,7 +101,7 @@
       const standby = movies.find(video => video !== movie);
       if (following) {
         prepare(standby, room, following);
-      } else if (Object.hasOwn(ROOMS, room.next)) {
+      } else if (Object.hasOwn(ROOMS, room.next) && ROOMS[room.next].engine !== 'layers') {
         const nextRoom = ROOMS[room.next];
         prepare(standby, nextRoom, nextRoom.clips[0]);
       }
@@ -131,16 +135,32 @@
   }
 
   function enterRoom(id) {
+    layered.stop();
+    transition?.abort();
     room = ROOMS[id];
     index = 0;
     music.pause();
     music.removeAttribute('src');
     music.load();
-    if (room.music) {
+    if (room.music && room.engine !== 'layers') {
       music.src = room.music;
       music.play().catch(error => console.warn('BGMを再生できません', error));
     }
-    playClip();
+    if (room.engine === 'layers') {
+      clip = null;
+      ready = false;
+      overlay.hidden = true;
+      coordinates.hidden = true;
+      panel.hidden = true;
+      for (const video of movies) {
+        video.classList.remove('is-visible');
+        video.pause();
+        video.removeAttribute('src');
+        video.load();
+      }
+      movie = null;
+      layered.start(id);
+    } else playClip();
   }
 
   function advance() {
@@ -200,10 +220,13 @@
     }
   });
   new ResizeObserver(layoutOverlay).observe(stage);
-  showPanel('電球くん', '', 'START', () => enterRoom('room1'));
+  const requestedRoom = new URLSearchParams(location.search).get('room');
+  const firstRoomId = requestedRoom && Object.hasOwn(ROOMS, requestedRoom) ? requestedRoom : 'room1';
+  showPanel('電球くん', '', 'START', () => enterRoom(firstRoomId));
 
   async function prepareStart() {
-    const firstRoom = ROOMS.room1;
+    const firstRoom = ROOMS[firstRoomId];
+    if (firstRoom.engine === 'layers') return;
     if (location.protocol === 'https:' || location.protocol === 'http:') {
       action.disabled = true;
       message.hidden = false;
@@ -229,3 +252,4 @@
 
   prepareStart();
 })();
+
