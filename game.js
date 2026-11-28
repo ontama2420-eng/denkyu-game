@@ -10,6 +10,7 @@
   const action = document.querySelector('#action');
   const coordinates = document.querySelector('#coordinates');
   const bufferedClips = new Map();
+  const warmups = new WeakMap();
   const layered = new LayerPlayer(stage, id => {
     if (Object.hasOwn(ROOMS, id)) enterRoom(id);
     else showPanel('おしまい', 'つづきは制作中です', 'もう一度遊ぶ', () => enterRoom('room1'));
@@ -58,11 +59,51 @@
     const source = bufferedClips.get(path) ?? path;
     video.muted = !nextRoom.videoSound;
     video.loop = Boolean(nextClip.hit);
+    const warmup = warmups.get(video);
+    const primed = warmup?.source === source && video.getAttribute('src') === source && !video.error;
+    warmup?.cancel();
+    // 準備済みフレームをタップ時にseekし直すと、iPadで再デコード待ちになる。
+    if (primed) return;
     if (video.getAttribute('src') !== source || video.error) {
       video.src = source;
     } else if (video.currentTime > 0) {
       video.currentTime = 0;
     }
+  }
+
+  function warmNext(video, nextRoom, nextClip) {
+    prepare(video, nextRoom, nextClip);
+    // 音声付き素材は先に再生せず、通常の先読みを利用する。
+    if (nextRoom.videoSound) return;
+    let frame;
+    let timer;
+    const warmup = {
+      source: video.getAttribute('src'),
+      cancel() {
+        clearTimeout(timer);
+        if (frame !== undefined) video.cancelVideoFrameCallback(frame);
+        video.removeEventListener('playing', primed);
+        if (warmups.get(video) === warmup) warmups.delete(video);
+      },
+    };
+    function primed() {
+      if (warmups.get(video) !== warmup) return;
+      video.pause();
+      clearTimeout(timer);
+      video.removeEventListener('playing', primed);
+      // レコードは次の切り替えまで残し、最初のフレームを保持する。
+    }
+    warmups.set(video, warmup);
+    if ('requestVideoFrameCallback' in video) frame = video.requestVideoFrameCallback(primed);
+    else video.addEventListener('playing', primed, { once: true });
+    timer = setTimeout(() => {
+      if (warmups.get(video) !== warmup) return;
+      warmup.cancel();
+      video.pause();
+    }, 5000);
+    video.play().catch(() => {
+      if (warmups.get(video) === warmup) warmup.cancel();
+    });
   }
 
   function playClip() {
@@ -83,10 +124,11 @@
       target.setAttribute('aria-label', clip.label);
     }
     const incoming = movies.find(video => video !== movie);
-    movie?.pause();
     prepare(incoming, room, clip);
 
     function reveal() {
+      if (signal.aborted) return;
+      movie?.pause();
       movie?.classList.remove('is-visible');
       movie = incoming;
       movie.classList.add('is-visible');
@@ -100,10 +142,10 @@
       const following = room.clips[index + 1];
       const standby = movies.find(video => video !== movie);
       if (following) {
-        prepare(standby, room, following);
+        warmNext(standby, room, following);
       } else if (Object.hasOwn(ROOMS, room.next) && ROOMS[room.next].engine !== 'layers') {
         const nextRoom = ROOMS[room.next];
-        prepare(standby, nextRoom, nextRoom.clips[0]);
+        warmNext(standby, nextRoom, nextRoom.clips[0]);
       }
     }
 
@@ -153,6 +195,7 @@
       coordinates.hidden = true;
       panel.hidden = true;
       for (const video of movies) {
+        warmups.get(video)?.cancel();
         video.classList.remove('is-visible');
         video.pause();
         video.removeAttribute('src');
@@ -178,6 +221,7 @@
     ready = false;
     overlay.hidden = true;
     for (const video of movies) {
+      warmups.get(video)?.cancel();
       video.classList.remove('is-visible');
       video.removeAttribute('src');
       video.load();
@@ -247,7 +291,7 @@
       message.hidden = true;
       action.disabled = false;
     }
-    prepare(movies[0], firstRoom, firstRoom.clips[0]);
+    warmNext(movies[0], firstRoom, firstRoom.clips[0]);
   }
 
   prepareStart();

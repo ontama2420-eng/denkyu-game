@@ -214,7 +214,7 @@ class LayerPlayer {
       const loaded = () => {
         if (node instanceof HTMLVideoElement) {
           if ('requestVideoFrameCallback' in node) {
-            frame = node.requestVideoFrameCallback(() => { node.pause(); done(); });
+            frame = node.requestVideoFrameCallback(() => done());
           } else done();
         } else done();
       };
@@ -267,7 +267,7 @@ class LayerPlayer {
           track.node.style.opacity = '';
           if (track.node instanceof HTMLVideoElement) {
             track.node.addEventListener('ended', () => this.boundary(layer, track));
-            track.node.play().catch(error => this.fail(error));
+            if (track.node.paused) track.node.play().catch(error => this.fail(error));
           }
         }
       }
