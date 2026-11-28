@@ -4,7 +4,7 @@
 
 ROOM1の `warmNext` は表示していないもう一方の動画で最初のフレームを用意して一時停止する。WeakMapの準備レコードを切り替え時に消費し、先頭への再シークを省く。元の動画の停止は `reveal` で次のフレームを表示する直前に行う。準備中のコールバックとタイマーは消費・素材の交換・部屋退出時にキャンセルし、再生中の動画を古い準備処理で止めない。音声付き動画では音が先に鳴らないよう、フレーム先行再生を使わない。
 
-`LayerPlayer.firstFrame` は再生を開始して最初のフレームを待ち、そのまま表示する。表示直前にpause/playを挟まない。タップ判定だけに `-webkit-tap-highlight-color: transparent` と `appearance: none` を指定する。デバッグの判定枠とキーボードのfocus-visibleを削除しない。
+`LayerPlayer.firstFrame` は単独動画の交換時は最初のフレームを待ち、そのまま表示する。複数の新規レイヤーがある場合は各素材を先頭で止めて揃え、交換時に同時開始する。省略された既存レイヤーは再生を続ける。タップ判定だけに `-webkit-tap-highlight-color: transparent` と `appearance: none` を指定する。デバッグの判定枠とキーボードのfocus-visibleを削除しない。
 
 ## 開発ルール
 

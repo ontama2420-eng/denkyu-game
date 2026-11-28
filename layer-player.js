@@ -135,7 +135,7 @@ class LayerPlayer {
     return source.src;
   }
 
-  async makeTrack(layer, clipId, signal) {
+  async makeTrack(layer, clipId, signal, keepPlaying) {
     const clip = this.room.clips[clipId];
     if (!clip) throw new Error('未登録の動画 ' + clipId);
     if (clip.placeholder && clip.kind !== 'image' && !(clip.duration > 0)) {
@@ -192,11 +192,11 @@ class LayerPlayer {
     // 将来の合成は、このトラック用ラッパー／描画アダプターを拡張する。
     this.root.prepend(node);
     signal.addEventListener('abort', () => this.releaseTrack(track), { once: true });
-    if (!clip.placeholder) await this.firstFrame(node, signal);
+    if (!clip.placeholder) await this.firstFrame(node, signal, keepPlaying);
     return track;
   }
 
-  firstFrame(node, signal) {
+  firstFrame(node, signal, keepPlaying) {
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => done(new Error('動画の読み込みがタイムアウトしました')), 30000);
       let frame;
@@ -214,7 +214,11 @@ class LayerPlayer {
       const loaded = () => {
         if (node instanceof HTMLVideoElement) {
           if ('requestVideoFrameCallback' in node) {
-            frame = node.requestVideoFrameCallback(() => done());
+            frame = node.requestVideoFrameCallback(() => {
+              // 複数レイヤーは全素材が揃うまで先頭で待ち、同時に開始する。
+              if (!keepPlaying) node.pause();
+              done();
+            });
           } else done();
         } else done();
       };
@@ -252,8 +256,9 @@ class LayerPlayer {
     }
     this.drawTargets();
     try {
+      const keepPlaying = Object.values(state.layers ?? {}).filter(clipId => clipId !== null).length === 1;
       const changes = await Promise.all(Object.entries(state.layers ?? {}).map(async ([layer, clipId]) => {
-        const track = clipId === null ? null : await this.makeTrack(layer, clipId, transaction.signal);
+        const track = clipId === null ? null : await this.makeTrack(layer, clipId, transaction.signal, keepPlaying);
         return [layer, track];
       }));
       if (revision !== this.revision || !this.active) return;
