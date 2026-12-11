@@ -2,6 +2,110 @@
 
 タブレットのブラウザで遊ぶ、動画を使ったゲームです。room1では電球の光、時計、ジョウロ、ドアをタップして先へ進みます。
 
+## 音声を後から追加する方法
+
+現在は音声素材を登録していません。従来どおり無音で遊べます。確認用の音や音声付き動画は配布物に含めていません。動画・タップ範囲・ステージの進行順はそのままです。
+
+音声は `audio-manager.js` が共通管理します。BGM、環境音、複数の効果音、複数動画の音声を同時に再生でき、それぞれ停止・一時停止・再開・ループ・音量を指定できます。ROOM1・ROOM2・ROOM1.5で同じ設定を使えます。音声確認にはGitHubの公開URL、またはHTTPのローカルサーバーを使ってください。
+
+### 1. ファイルを置き、ROOMに登録する
+
+例えば `audio/room2/` フォルダーを作って音声を入れ、`room2.js` の `audio` を次のように設定します。ROOM1は `rooms.js`、ROOM1.5は `room1_5.js` です。以下のパスは説明用で、実際の素材名に合わせます。日本語ファイル名も使えます。大文字・小文字を含め、パスを一致させてください。
+
+```js
+audio: {
+  bgm: { src: 'audio/room2/bgm.m4a', loop: true, volume: 0.4 },
+  ambience: [
+    { id: 'wind', src: 'audio/room2/wind.m4a', loop: true, volume: 0.25 },
+    { id: 'rain', src: 'audio/room2/rain.m4a', loop: true, volume: 0.2 },
+  ],
+  sounds: {
+    glass: { src: 'audio/room2/glass.wav', volume: 0.8 },
+    bell: { src: 'audio/room2/bell.m4a', volume: 0.5 },
+  },
+},
+```
+
+`volume` は0〜1、`loop` は繰り返す場合にtrueです。BGM・環境音は省略時もループ、効果音は省略時は1回再生します。不要なBGMは `bgm: null`、環境音は `ambience: []`、未完成の音は `src: null` にします。未登録・読み込み失敗・再生非対応の音声があっても動画の進行をエラーで止めません。読み込み失敗はデバッグ欄で確認できます。
+
+音声はROOM単位で準備し、ROOMを出ると再生枠・読み込み処理・デコード済み音声を解放します。全ROOMの音を最初にまとめて読み込みません。BGMもメモリに展開する方式なので、長時間の環境音やBGMは短いループ素材を使ってください。
+
+### 2. 音声付きMP4を使う
+
+音声付きMP4はH.264映像＋AAC音声を基準にします。各クリップに次の設定を追加すると、その動画の音声を再生します。
+
+```js
+audio: { enabled: true, volume: 0.8 },
+```
+
+ROOM全体で動画内音声を有効にする場合は、ROOMの `audio` に `video: { enabled: true, volume: 1 }` を追加します。特定の動画だけ消音する場合は、そのクリップの `audio.enabled` をfalseにします。従来のROOM設定 `videoSound: true` も使えますが、`audio.video.enabled` とクリップの `audio.enabled` を指定した場合はそちらが優先です。停止した前景の `still: true` は動画内音声も再生しません。
+
+同居人と電球君を同時に表示する場合は、それぞれの動画内音声も独立して同時に再生します。片方だけの停止・交換は、もう片方の音声を止めません。統合動画に切り替えた際は、非表示になる個別動画の音声を止めます。
+
+動画は先読み中もネイティブの音声をミュートし、表示開始後にMP4からデコードした音声をWeb Audioで再生します。動画の停止・シーク・速度・ループ・再生位置に追従し、0.12秒を超えるずれを補正します。動画が未表示の間に音が先に鳴ることを避け、動画のミュート解除による自動再生制限にも触れない方式です。複数音声トラックを含む1本のMP4は、先頭の音声トラックを使います。元素材の映像・解像度・動画ファイル自体は変更しません。
+
+### 3. 動画の指定秒数で効果音を鳴らす
+
+既存の `soundCues` を使います。ROOMのsoundsに登録した名前、または直接srcを指定できます。同じ秒数の効果音も別々に重なります。
+
+```js
+soundCues: [
+  { time: 2.5, sound: 'glass', label: 'ガラスが割れる音' },
+  { time: 2.5, src: 'audio/room2/bell.m4a', volume: 0.5 },
+],
+```
+
+実動画では動画の `currentTime`、仮素材では仮時計を使います。標準ではクリップの1回の表示につき各合図を1回だけ再生し、リトライや再入場でリセットします。ループの毎周鳴らしたい音だけ `repeat: 'loop'` を追加します。音は標準では次の動画へ切り替えても自然に鳴り終わるまで続きます。切り替えと同時に止めたい音には `stopOnClipEnd: true` を付けます。どちらもROOM移行時には停止します。
+
+ループ効果音を後から個別に止める場合は、同じidを指定します。
+
+```js
+soundCues: [
+  { time: 1, sound: 'bell', id: 'warning', loop: true },
+  { time: 4, action: 'stop', id: 'warning' },
+],
+```
+
+ROOM1.5のガラス音は `waterAndLeave.soundCues` に2.5秒の合図が設定済みです。`src: null` を実ファイルに変更するか、soundsにglassを登録して `sound: 'glass'` を追加してください。srcがnullのままでも登録名から音を選べます。
+
+### 4. シーンと個々の音を制御する
+
+レイヤー形式の各状態に `audio` コマンドを設定できます。`bgm` はBGMの固定id、環境音は登録したidです。同じidのplayは置き換え、idを省略した効果音は別の再生枠で重なります。
+
+```js
+audio: [
+  { action: 'volume', id: 'bgm', volume: 0.2 },
+  { action: 'stop', id: 'wind' },
+  { action: 'play', sound: 'bell', id: 'bellOnce', volume: 0.6 },
+],
+```
+
+actionは `play`、`stop`、`pause`、`resume`、`volume`、`loop` が使えます。BGM・環境音を準備してから初期状態のコマンドも適用します。従来の `music: 'パス'`、状態の `sound: 'パス'`、直接srcを持つsoundCuesも引き続き動作します。
+
+追加のゲーム処理から使う場合の共通APIは次のとおりです。
+
+```js
+const sound = gameAudio.current; // 現在のROOM。START前・終了後はnull
+sound?.playSound('glass');      // idなしなら重ねて再生
+sound?.playSound('bell', { id: 'bellOnce', volume: 0.6 });
+sound?.pause('bellOnce');
+sound?.resumeSound('bellOnce');
+sound?.setLoop('bellOnce', true);
+sound?.setVolume('bellOnce', 0.3);
+sound?.stop('bellOnce');
+gameAudio.setMasterVolume(0.8); // 全音声の音量
+```
+
+### 5. ROOM移行・ゲームオーバー・iPad
+
+ROOM移行と通常の終了画面では元のROOMの全音声を停止します。ゲームオーバー画面（`retryOnTap: true`）へ入る際もBGM・環境音・効果音・動画内音声を停止します。終了画面のaudioコマンドに専用の音を設定すれば、その後で再生できます。リトライ時は古い音声と予約・合図の履歴を捨て、最初から再開します。音声を読み込み中にROOMを抜けても、遅れて音が鳴り始めないようにしています。
+
+STARTのタップ内でAudioContextの作成・resume・短い無音バッファの再生を行います。次のタップ時にも必要ならresumeを試み、タブを隠したときは音声を一時停止します。音声の初期化や許可に失敗しても、映像とゲームは無音で進みます。実際の音量・ループの継ぎ目・動画との同期・iPadでの再生は、本番音声を入れた段階でも確認してください。
+
+デバッグ（Dキーまたは `debug=1`）では音声の初期化状態・再生数・読み込み失敗も確認できます。実装時は確認用AAC付きMP4とWAVで同時再生・同期・個別制御・停止を検証していますが、配布版の本番音声は未登録です。
+
+方式の参考: [WebKitのiOS動画再生ポリシー](https://webkit.org/blog/6784/new-video-policies-for-ios/)、[Web Audioの音声デコード仕様](https://www.w3.org/TR/webaudio/#dom-baseaudiocontext-decodeaudiodata)。
+
 ## 起動と操作
 
 1. ZIPを展開し、PCのChromeやEdgeで `denkyu-game/index.html` を開きます。
@@ -82,7 +186,7 @@ iPadの透明なタップ判定ボタンにはSafariのタップハイライト�
 
 ### 音声と今後の部屋
 
-部屋のmusicはBGM、状態のsoundは効果音、クリップのsoundCuesは時刻指定の効果音です。現在は未設定です。動画音声を使う場合はvideoSoundを有効にし、iPadの音声再生制限も確認してください。ROOM3以降もengine: 'layers'を設定して同じプレイヤーを利用できます。
+ROOMごとのaudioにBGM・環境音・効果音・動画内音声を設定します。従来のmusic・状態のsound・soundCuesも共通音声管理へ接続しています。現在は未設定です。追加方法は冒頭の音声の説明を参照してください。ROOM3以降もengine: 'layers'を設定して同じプレイヤーを利用できます。
 
 ## ROOM1.5の仮実装
 
@@ -124,11 +228,11 @@ soundCues: [
 ],
 ```
 
-仮動画では仮時計、本番動画では動画の `currentTime` に合わせます。一つの再生につき各合図は1回だけ発火し、ステージ再開時はリセットします。Web版では指定した効果音も部屋の開始前に先読みします。映像とフレーム単位で厳密に同期させる場合は動画への音声組み込みも利用できます。iPadの音声許可と同期具合は本番素材で確認してください。
+仮動画では仮時計、本番動画では動画の `currentTime` に合わせます。一つの再生につき各合図は1回だけ発火し、ステージ再開時はリセットします。Web版では指定した効果音も部屋の開始前に先読みします。MP4に音声を組み込む方式も利用できます。iPadの音声許可と同期具合は本番素材で確認してください。
 
 ### デバッグと公開
 
 ROOM1.5のデバッグは初期表示されます。動画名・時間・判定矩形・触れた座標・効果音合図を確認できます。`?room=room1.5&debug=0`、Dキー、または設定の `debug: false` で非表示にできます。本番素材がない現在の版は、進行を確かめるための仮実装です。
 
-GitHubに反映するときは `room1_5.js`、`layer-player.js`、`room2.js`、`index.html`、`style.css`、`ROOM1.5を試す.html`、`README.md`、`CLAUDE.md` を同じ階層にアップロードします。ROOM1の動画ファイルを入れ替える必要はありません。
+GitHubに反映するときはJavaScript・HTML・CSS・README.md・CLAUDE.mdを同じ階層に配置します。音声管理に必要な `audio-manager.js` も含めてください。音声素材を追加した場合は設定どおりのフォルダーへ配置します。ROOM1の動画ファイルを入れ替える必要はありません。
 

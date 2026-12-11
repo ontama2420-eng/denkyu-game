@@ -1,8 +1,9 @@
 // ROOM2以降の設定駆動レイヤープレイヤー。ROOM1の再生経路とは独立している。
 class LayerPlayer {
-  constructor(stage, onNext) {
+  constructor(stage, onNext, audioManager = new GameAudioManager()) {
     this.stage = stage;
     this.onNext = onNext;
+    this.audioManager = audioManager;
     this.root = document.createElement('div');
     this.root.id = 'layer-scene';
     this.root.hidden = true;
@@ -17,11 +18,6 @@ class LayerPlayer {
     this.debug = false;
     this.busy = false;
     this.active = false;
-    this.audio = new Audio();
-    this.effect = new Audio();
-    this.audio.loop = true;
-    this.audio.playsInline = true;
-    this.effect.playsInline = true;
     this.visibilityHandler = () => {
       this.lastTime = performance.now();
       for (const track of this.tracks.values()) {
@@ -46,6 +42,8 @@ class LayerPlayer {
     this.active = true;
     this.id = id;
     this.room = ROOMS[id];
+    this.sound = this.audioManager.createScope(this.room, path => this.resources.get(path) ?? path);
+    this.roomAudioStarted = false;
     const query = new URLSearchParams(location.search);
     this.debug = query.has('debug') ? query.get('debug') === '1' : Boolean(this.room.debug);
     this.root.hidden = false;
@@ -74,10 +72,8 @@ class LayerPlayer {
     try {
       // 本番素材の部屋単位先読み。ファイル直開きではブラウザの通常読み込みを使う。
       if (location.protocol !== 'file:') {
-        const paths = new Set(Object.values(this.room.clips).flatMap(clip => [
-          ...(clip.src ? [clip.src] : clip.sources ? [this.chooseSource(clip)] : []),
-          ...(clip.soundCues ?? []).flatMap(cue => cue.src ? [cue.src] : []),
-        ]));
+        const paths = new Set(Object.values(this.room.clips).flatMap(clip =>
+          clip.src ? [clip.src] : clip.sources ? [this.chooseSource(clip)] : []));
         const loader = this.loader;
         const timer = setTimeout(() => loader.abort(), 45000);
         try {
@@ -96,10 +92,14 @@ class LayerPlayer {
       if (Object.values(this.room.clips).some(clip => clip.chromaKey)) {
         for (let i = 0; i < 2; i++) this.keySurfaces.push(new ChromaKeySurface(error => this.fail(error)));
       }
-      if (this.room.music) {
-        this.audio.src = this.room.music;
-        this.audio.play().catch(() => {});
-      }
+      const videos = Object.values(this.room.clips).filter(clip =>
+        !clip.placeholder && !['image', 'screen'].includes(clip.kind) &&
+        this.audioManager.videoSettings(this.room, clip).enabled)
+        .map(clip => clip.src ?? this.chooseSource(clip));
+      if (this.sound.paths(videos).length) this.status.textContent = '音声を準備しています';
+      await this.sound.prepare(videos);
+      if (revision !== this.revision) return;
+      this.status.textContent = '';
       this.lastTime = performance.now();
       this.tick = now => {
         if (!this.active) return;
@@ -192,7 +192,8 @@ class LayerPlayer {
       const path = clip.src ?? this.chooseSource(clip);
       if (node instanceof HTMLVideoElement) {
         node.playsInline = true;
-        node.muted = !this.room.videoSound;
+        // 動画内音声も共通管理で再生し、準備中の音漏れとiPadのunmute停止を避ける。
+        node.muted = true;
         node.preload = 'auto';
         node.loop = Boolean(clip.loop);
       }
@@ -307,10 +308,11 @@ class LayerPlayer {
       for (const [id, track] of this.tracks) {
         if (track.finished && track.clip.nextClip) this.continueTrack(id, track);
       }
-      if (state.sound) {
-        this.effect.src = state.sound;
-        this.effect.play().catch(() => {});
+      if (!this.roomAudioStarted) {
+        this.roomAudioStarted = true;
+        if (!state.retryOnTap) this.sound.startRoom();
       }
+      this.sound.enterState(state);
       this.drawTargets();
       this.drawDebug();
     } catch (error) {
@@ -351,6 +353,7 @@ class LayerPlayer {
     if (!track.renderer) track.node.style.opacity = '';
     if (track.node instanceof HTMLVideoElement) {
       track.node.addEventListener('ended', () => this.boundary(layer, track));
+      this.sound.attachVideo(track.node, track.clip, track.clip.src ?? this.chooseSource(track.clip));
       if (track.node.paused && !track.clip.still) track.node.play().catch(error => this.fail(error));
     }
   }
@@ -453,22 +456,18 @@ class LayerPlayer {
       ...tracks, ...targets, this.point && `座標 ${this.point.join(', ')}`,
       this.room.layers.some(layer => layer.id === 'foreground') && `前景 ${this.tracks.has('foreground') ? '表示' : '非表示'}`,
       this.cueLog,
+      this.sound?.summary(),
     ].filter(Boolean).join('\n');
   }
 
   playCues(track, time) {
-    for (const [index, cue] of (track.clip.soundCues ?? []).entries()) {
-      if (track.playedCues.has(index) || time < cue.time) continue;
-      track.playedCues.add(index);
-      this.cueLog = `効果音合図 ${cue.label ?? track.clipId} / ${cue.time}秒 / ${cue.src ? '音声設定あり' : '音声未設定'}`;
+    this.sound?.cues(track, time, cue => {
+      const configured = this.sound.definition(cue.sound ? this.sound.catalog[cue.sound] : cue).src;
+      this.cueLog = `効果音合図 ${cue.label ?? track.clipId} / ${cue.time}秒 / ${configured ? '音声設定あり' : '音声未設定'}`;
       this.root.dispatchEvent(new CustomEvent('scene-sound-cue', {
         detail: { clipId: track.clipId, ...cue },
       }));
-      if (cue.src) {
-        this.effect.src = this.resources.get(cue.src) ?? cue.src;
-        this.effect.play().catch(() => {});
-      }
-    }
+    });
   }
 
   fail(error) {
@@ -485,6 +484,8 @@ class LayerPlayer {
   }
 
   releaseTrack(track) {
+    this.sound?.stopClip(track);
+    this.sound?.detachVideo(track.node);
     track.renderer?.release();
     if (track.node instanceof HTMLVideoElement) {
       track.node.pause();
@@ -510,8 +511,8 @@ class LayerPlayer {
     this.keySurfaces.length = 0;
     for (const source of this.resources.values()) URL.revokeObjectURL(source);
     this.resources.clear();
-    this.audio.pause();
-    this.effect.pause();
+    this.sound?.stopScope();
+    this.sound = null;
     this.pending = null;
     this.state = null;
     this.destination = null;

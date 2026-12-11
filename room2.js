@@ -13,6 +13,7 @@
     initial: 'arrival',
     debug: false,
     music: null,
+    audio: { bgm: null, ambience: [], sounds: {} },
     layers: [
       { id: 'background', z: 0 },
       { id: 'bulb', z: 10 },

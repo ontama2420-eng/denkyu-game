@@ -11,10 +11,15 @@
   const coordinates = document.querySelector('#coordinates');
   const bufferedClips = new Map();
   const warmups = new WeakMap();
+  const audioManager = new GameAudioManager();
+  window.gameAudio = audioManager;
   const layered = new LayerPlayer(stage, id => {
     if (Object.hasOwn(ROOMS, id)) enterRoom(id);
     else showPanel('おしまい', 'つづきは制作中です', 'もう一度遊ぶ', () => enterRoom('room1'));
-  });
+  }, audioManager);
+  let sound;
+  let soundTrack;
+  let roomRevision = 0;
   let room;
   let index = 0;
   let clip;
@@ -29,7 +34,10 @@
     message.textContent = detail;
     message.hidden = !detail;
     action.textContent = label;
-    action.onclick = onClick;
+    action.onclick = event => {
+      audioManager.unlock();
+      onClick(event);
+    };
     panel.hidden = false;
   }
 
@@ -57,7 +65,7 @@
   function prepare(video, nextRoom, nextClip) {
     const path = nextRoom.directory + nextClip.file;
     const source = bufferedClips.get(path) ?? path;
-    video.muted = !nextRoom.videoSound;
+    video.muted = true;
     video.loop = Boolean(nextClip.hit);
     const warmup = warmups.get(video);
     const primed = warmup?.source === source && video.getAttribute('src') === source && !video.error;
@@ -128,10 +136,31 @@
 
     function reveal() {
       if (signal.aborted) return;
+      sound?.detachVideo(movie);
+      sound?.stopClip(soundTrack);
       movie?.pause();
       movie?.classList.remove('is-visible');
       movie = incoming;
       movie.classList.add('is-visible');
+      sound?.attachVideo(movie, clip, room.directory + clip.file);
+      const currentSoundTrack = { clip, clipId: clip.id };
+      soundTrack = currentSoundTrack;
+      const playCues = () => sound?.cues(currentSoundTrack, incoming.currentTime, cue => {
+        stage.dispatchEvent(new CustomEvent('scene-sound-cue', { detail: { clipId: currentSoundTrack.clipId, ...cue } }));
+      });
+      playCues();
+      if (clip.soundCues?.length) {
+        if ('requestVideoFrameCallback' in incoming) {
+          let cueFrame;
+          const tick = () => {
+            if (signal.aborted) return;
+            playCues();
+            cueFrame = incoming.requestVideoFrameCallback(tick);
+          };
+          cueFrame = incoming.requestVideoFrameCallback(tick);
+          signal.addEventListener('abort', () => incoming.cancelVideoFrameCallback(cueFrame), { once: true });
+        } else incoming.addEventListener('timeupdate', playCues, { signal });
+      }
       panel.hidden = true;
       ready = true;
       layoutOverlay();
@@ -177,17 +206,18 @@
   }
 
   function enterRoom(id) {
+    const revision = ++roomRevision;
     layered.stop();
+    sound?.stopScope();
+    sound = null;
+    soundTrack = null;
     transition?.abort();
     room = ROOMS[id];
     index = 0;
     music.pause();
     music.removeAttribute('src');
     music.load();
-    if (room.music && room.engine !== 'layers') {
-      music.src = room.music;
-      music.play().catch(error => console.warn('BGMを再生できません', error));
-    }
+    action.disabled = false;
     if (room.engine === 'layers') {
       clip = null;
       ready = false;
@@ -203,7 +233,26 @@
       }
       movie = null;
       layered.start(id);
-    } else playClip();
+    } else {
+      sound = audioManager.createScope(room, path => bufferedClips.get(path) ?? path);
+      const scope = sound;
+      const videos = room.clips.filter(item => audioManager.videoSettings(room, item).enabled)
+        .map(item => room.directory + item.file);
+      const begin = () => {
+        if (revision !== roomRevision) return;
+        action.disabled = false;
+        scope.startRoom();
+        playClip();
+      };
+      if (scope.paths(videos).length) {
+        action.disabled = true;
+        heading.textContent = '電球くん';
+        message.textContent = '音声を準備しています';
+        message.hidden = false;
+        panel.hidden = false;
+        scope.prepare(videos).then(begin);
+      } else begin();
+    }
   }
 
   function advance() {
@@ -229,6 +278,9 @@
     movie = null;
     prepare(movies[0], ROOMS.room1, ROOMS.room1.clips[0]);
     music.pause();
+    sound?.stopScope();
+    sound = null;
+    soundTrack = null;
     updateDebug();
     showPanel('おしまい', 'つづきは制作中です', 'もう一度遊ぶ', () => enterRoom('room1'));
     action.focus();
@@ -247,7 +299,12 @@
 
   for (const video of movies) {
     video.addEventListener('ended', () => {
-      if (ready && video === movie && !clip.hit && video.ended) advance();
+      if (ready && video === movie && !clip.hit && video.ended) {
+        if (soundTrack) sound?.cues(soundTrack, video.duration, cue => {
+          stage.dispatchEvent(new CustomEvent('scene-sound-cue', { detail: { clipId: soundTrack.clipId, ...cue } }));
+        });
+        advance();
+      }
     });
   }
   target.addEventListener('click', () => {

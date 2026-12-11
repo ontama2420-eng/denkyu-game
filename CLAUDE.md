@@ -1,8 +1,32 @@
 # 電球くん 開発の引き継ぎ
 
+## 音声準備の追加仕様（最新版）
+
+- `audio-manager.js` はGameAudioManager（文書内で1つのAudioContext）、RoomAudio（ROOM単位の音声と読み込み）、GameAudioVoice（独立した再生枠）、VideoAudioBinding（動画時刻への追従）を定義する。indexでlayer-player.js・game.jsより前に読む。game.jsで作ったmanagerをLayerPlayerにも渡し、`window.gameAudio` と `gameAudio.current` で現在のROOMの共通APIを利用できる。
+- 既存のROOM1の即時切り替え・warmNext・二重動画、ROOM2の周回予約・取消・統合切り替え・前景、ROOM1.5の優先タップ・手ふり・効果音の合図を維持する。今回のROOM設定変更は未登録audioの追加のみ。動画・タップ範囲・進行順は変更しない。
+- 現在は全ROOMのaudio.bgm=null、ambience=[]、sounds={}。本番音声はない。検証用のWAV・AAC付きMP4を配布／公開フォルダーへ入れない。
+- STARTや通常終了画面のボタン処理では、awaitより前にmanager.unlock()を呼ぶ。AudioContextの作成・resume・1サンプルの無音バッファ再生をユーザー操作内で行う。以後のpointerdownでもresumeを試みる。ROOMやリトライごとにAudioContextを作り直したりcloseしたりしない。音声の失敗を動画のplayエラーに合流させない。
+- 動画要素は常時muted=true。先読み・最初のフレームの準備・停止前景で音を鳴らさない。音声付きMP4は最初の音声トラックをdecodeAudioDataでデコードし、表示確定時にWeb Audioの別再生枠へ接続する。ネイティブunmute・createMediaElementSourceの使用に戻す場合はSafariの自動再生停止への影響を事前報告する。
+- 動画内音声の設定はクリップaudio.enabled > ROOM audio.video.enabled > 従来videoSoundの順。音量もクリップaudio.volume > ROOM audio.video.volume > 1。still=trueは必ず動画内音声を無効にする。複数動画は別々のvoice。非表示／交換時は該当動画のbindingだけを外し、省略された同居人動画とその音声を保つ。
+- VideoAudioBindingはplaying/pause/ended/seeking/seeked/ratechange/timeupdateに追従する。動画と音声の位置が0.12秒超ずれたら再同期する。動画の音声は自然終了でbindingを捨てず停止位置を保持し、ループ予約取消や再生再開にも追従する。厳密なフレーム同期やiPad実機の音声動作をPC確認だけで保証しない。
+- ROOM audio.bgm、audio.ambience（idを持つ配列）、audio.sounds（名前→src/volume等）で登録する。音量は0〜1。BGMと環境音のloop既定値true、個別playの既定値false。null/src未登録は再生しない。従来のROOM.music、状態sound、soundCues.srcも保持する。
+- ロードはROOM単位のキャッシュで重複取得・デコードをまとめる。LayerPlayerの必須動画fetchへ効果音を混ぜない。任意音声が404／非対応でも無音で進む。読み込みは15秒で打ち切りを試みる。ROOM退出時にabortし、非同期decode完了後にもactiveとvoiceの所有を検査して古い音を鳴らさない。バッファとvoiceを解放する。音声の確認はHTTP／公開URLで行う。
+- LayerPlayerでは全動画の準備後、音声のprepareを行ってからgoする。初期状態の表示確定時にROOMのBGM・環境音を開始し、次に状態audioコマンドを実行する。音声未登録ではデコード処理を走らせない。ROOM1も必要な音声のみ準備し、既存の動画ルートを利用する。
+- 各voiceは独立したBufferSource/GainNode。停止したBufferSourceは再利用せず再開時に生成する。APIはplay/playSound、pause、resumeSound、stop、setLoop、setVolume、setMasterVolume。idを指定したplayはそのidだけ置き換え、idなしは重ねる。動画音声のidも独立している。Web Audioへ接続済みの音をHTMLAudioElementでも二重に再生しない。
+- soundCuesはsrcまたはsoundsの登録名soundを使い、timeは動画currentTime／仮時計の秒数。標準は1クリップに1回。repeat:'loop'だけ周回ごとに再発火する。既存のsrc:nullの合図とscene-sound-cueイベントも残す。登録名soundがあればsrc:nullのままでも解決する。デフォルトはROOM内で鳴り終わりまで維持し、stopOnClipEnd:trueの音だけクリップ交換時に停止する。ROOM退出時はいずれも停止。
+- 状態audioはコマンド配列。actionはplay/stop/pause/resume/volume/loop。bgmと各環境音のidを含め個別制御する。retryOnTapのゲームオーバー状態では全音声を止めてからその状態の音声コマンドを適用する。リトライは旧scopeを破棄し、再生位置・合図・予約を全リセット。タブを隠す際は音声を一時停止し、復帰時に独立音声を再開・動画音声を同期する。
+- 音声形式はAACのMP4/M4A、WAV等の対応形式を使う。完全デコード方式なので長時間音声はメモリ使用量を確認し、環境音・BGMは短いループ素材を基準にする。ビデオ内音声を有効にしたファイルだけ音声デコードする。現在の無音動画を一律にデコードしない。
+- README冒頭に素材の配置、ROOM設定、MP4音声、指定秒数の効果音、個別制御、iPad初期化・終了処理の例を記載した。今後の音声素材追加は各ROOMの設定とファイル配置で行い、プレイヤーの分岐を書き換えない。
+
+### 音声の確認項目
+
+実AAC付きMP4のデコード、独立した2動画の同時音声、BGM＋環境音＋重複効果音の実出力、音量・停止・ループ・一時停止と再開、動画の停止・シーク・速度追従、先読みの消音、時刻指定・同時合図・null合図・繰り返し合図、任意音声の読み込み失敗、ROOM退出中のdecode完了、ゲームオーバー・リトライ時の全停止を確認する。ROOM1の実プレイヤーで音声付き動画・BGM・環境音・効果音・切り替え・終了・再開も確認する。
+
+既存回帰はROOM1全9本とタップ・ループ、ROOM2の通常／ゲームオーバー分岐・周回予約取消・前景・リトライ、ROOM1.5の手ふり・ジョウロ優先・音声合図・ROOM接続を確認する。本番音声なしのままの無音進行も必須。iPad実機は本番素材完成後に確認する。
+
 ## iPadの切り替えとタップ表示
 
-ROOM1の `warmNext` は表示していないもう一方の動画で最初のフレームを用意して一時停止する。WeakMapの準備レコードを切り替え時に消費し、先頭への再シークを省く。元の動画の停止は `reveal` で次のフレームを表示する直前に行う。準備中のコールバックとタイマーは消費・素材の交換・部屋退出時にキャンセルし、再生中の動画を古い準備処理で止めない。音声付き動画では音が先に鳴らないよう、フレーム先行再生を使わない。
+ROOM1の `warmNext` は表示していないもう一方の動画で最初のフレームを用意して一時停止する。WeakMapの準備レコードを切り替え時に消費し、先頭への再シークを省く。元の動画の停止は `reveal` で次のフレームを表示する直前に行う。準備中のコールバックとタイマーは消費・素材の交換・部屋退出時にキャンセルし、再生中の動画を古い準備処理で止めない。従来のvideoSound=trueでは先行フレーム再生を省く既存分岐を維持する。新しいaudio設定での先行再生もネイティブミュートを守り、音声は表示確定後に共通管理から開始する。
 
 `LayerPlayer.firstFrame` は単独動画の交換時は最初のフレームを待ち、そのまま表示する。複数の新規レイヤーがある場合は各素材を先頭で止めて揃え、交換時に同時開始する。省略された既存レイヤーは再生を続ける。タップ判定だけに `-webkit-tap-highlight-color: transparent` と `appearance: none` を指定する。デバッグの判定枠とキーボードのfocus-visibleを削除しない。
 
@@ -53,7 +77,7 @@ room1は9本。タップ設定のある4本は範囲内のタップで進み、�
 - タップ対象の `priority` を透明ボタンのz-indexに使う。ジョウロ10、本体0なので、重なりではジョウロが優先される。ROOM2は未指定の既定値0を使用する。
 - 仮素材の `placeholder.parts` は2728×2048基準の色付きパーツ配列。各座標を親矩形に対する比率で描画する。ROOM2の既存の単一矩形には影響しない。本番は `placeholder` を削除して `src` または `sources` を指定する。
 - クリップの `soundCues` は `{time, src, label}` の配列。`time` はクリップ開始からの秒数。各トラックのSetで1回だけ発火し、再生成・ステージ再開でリセットする。仮素材は仮時計、本番は動画のcurrentTime、再生終了時は終了時刻までの未発火分を使う。soundCuesを持たない既存クリップには処理を追加しない。
-- srcがnullの間は実音を再生せずデバッグに合図を表示する。srcがあれば先読み対象に加え、既存の効果音用Audioで再生する。`scene-sound-cue` イベントは合図の時刻確認にも利用できる。動画を離れると音声は既存のstop処理で停止する。
+- srcとsoundの登録名のどちらも未設定の間は実音を再生せず、デバッグに合図を表示する。音声があれば共通音声管理の任意先読み・独立した再生枠を使う。`scene-sound-cue` イベントは合図の時刻確認にも利用できる。stopOnClipEndを指定した音は動画の交換で、それ以外の音もROOM退出で停止する。
 - 試用入口は `ROOM1.5を試す.html` または `index.html?room=room1.5`。デバッグ非表示は `debug=0` またはDキー。
 
 ROOM1.5の回帰確認は、入室中と手ふり中の入力無効、範囲外、重なりでジョウロ優先、連打防止、手ふりを何度も繰り返せること、効果音合図の時刻と1回発火、実動画の終了時刻、ROOM2からの接続、ROOM3未登録／登録時の接続、縦向きの座標、デバッグ非表示を含める。ROOM2の分岐・周回待ち・予約取消・リトライとROOM1の即時タップも確認する。

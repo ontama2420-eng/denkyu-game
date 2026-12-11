@@ -7,6 +7,8 @@ const ROOMS = {
     next: 'room2',
     videoSound: false,
     music: null,
+    // 音声素材が完成したらaudioにBGM・環境音・効果音を登録する。
+    audio: { bgm: null, ambience: [], sounds: {} },
     clips: [
       { id: 'hajime', file: 'hazime.mp4' },
       { id: 'koguri', file: 'syoukuri.mp4', label: '電球の光', hit: [1780, 735, 310, 265] },
