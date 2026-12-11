@@ -1,23 +1,14 @@
-// ROOM1と同じ場所だが、進行設定は独立したステージとして管理する。
+// 素材フォルダー「Room 1+」を、ゲーム内では独立したROOM1.5として登録する。
 (() => {
-  const actorRect = [880, 580, 950, 1120];
-  const canRect = [1610, 1120, 440, 440];
-  const placeholder = (label, duration, loop = false) => ({
-    label, duration, loop,
-    placeholder: {
-      color: '#0000',
-      rect: [0, 0, 2728, 2048],
-      parts: [
-        { label: '電球君', color: '#ffdc76', rect: actorRect },
-        { label: 'ジョウロ', color: '#7cced8', rect: canRect },
-      ],
-    },
-  });
+  const path = 'assets/room1_5/';
+  const actorRect = [760, 550, 520, 760];
+  const canRect = [1030, 740, 190, 230];
+  const video = (label, file, loop = false) => ({ label, src: path + file + '.mp4', loop });
   ROOMS['room1.5'] = {
     engine: 'layers',
     next: 'room3',
     initial: 'entering',
-    debug: true,
+    debug: false,
     music: null,
     audio: { bgm: null, ambience: [], sounds: {} },
     layers: [
@@ -29,23 +20,17 @@
       wateringCan: { label: 'ジョウロ', rect: canRect, priority: 10 },
     },
     clips: {
-      background: {
-        label: 'ROOM1と同じ自室（仮背景）',
-        kind: 'image',
-        placeholder: { color: '#18120c', rect: [0, 0, 2728, 2048] },
-      },
-      enter: placeholder('電球君が入って帽子をかぶる', 3),
-      idle: placeholder('立ち止まる', 2, true),
-      wave: placeholder('こっちに手をふる', 2),
+      enter: video('帽子をかぶる', 'enter'),
+      idle: video('立ち止まる', 'idle', true),
+      wave: video('こっちに手をふる', 'wave'),
       waterAndLeave: {
-        ...placeholder('花に水をやっていると、隣の部屋からガラスが割れる音がして、部屋を出る', 5),
-        // 本番ではtimeを動画開始からの秒数、srcを音声ファイルのパスにする。
-        // srcがnullの間は音を鳴らさず、デバッグに合図の記録だけを表示する。
+        ...video('花に水をやる', 'leave'),
+        // 効果音は未登録。timeは従来の仮設定で、音声素材追加時に本番のタイミングへ調整する。
         soundCues: [{ time: 2.5, src: null, label: 'ガラスが割れる音' }],
       },
     },
     states: {
-      entering: { layers: { background: 'background', bulb: 'enter' }, ended: { bulb: 'idle' } },
+      entering: { layers: { background: null, bulb: 'enter' }, ended: { bulb: 'idle' } },
       idle: {
         layers: { bulb: 'idle' },
         lockDuringTransition: true,
