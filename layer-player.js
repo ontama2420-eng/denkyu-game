@@ -9,6 +9,7 @@ class LayerPlayer {
     this.root.hidden = true;
     stage.append(this.root);
     this.tracks = new Map();
+    this.retired = new Map();
     this.resources = new Map();
     this.keySurfaces = [];
     this.layerJobs = new Map();
@@ -20,10 +21,10 @@ class LayerPlayer {
     this.active = false;
     this.visibilityHandler = () => {
       this.lastTime = performance.now();
-      for (const track of this.tracks.values()) {
+      for (const [id, track] of this.tracks) {
         if (track.node instanceof HTMLVideoElement && !track.finished && !track.clip.still) {
           if (document.hidden) track.node.pause();
-          else track.node.play().catch(error => this.fail(error));
+          else this.playTrack(id, track);
         }
       }
     };
@@ -48,6 +49,14 @@ class LayerPlayer {
     this.debug = query.has('debug') ? query.get('debug') === '1' : Boolean(this.room.debug);
     this.root.hidden = false;
     this.root.replaceChildren();
+    this.hosts = new Map(this.room.layers.map(layer => {
+      const host = document.createElement('div');
+      host.className = 'scene-layer';
+      host.dataset.layer = layer.id;
+      host.style.zIndex = layer.z;
+      this.root.append(host);
+      return [layer.id, host];
+    }));
     this.tapLayer = document.createElement('div');
     this.tapLayer.className = 'scene-taps';
     this.debugOutput = document.createElement('output');
@@ -201,10 +210,11 @@ class LayerPlayer {
     }
     const track = { clipId, clip, node, display: node, time: 0, finished: false, playedCues: new Set() };
     node.dataset.kind = clip.kind ?? 'video';
+    node.dataset.clip = clipId;
     node.style.zIndex = this.room.layers.find(item => item.id === layer).z;
     node.style.opacity = '0';
     // 将来の合成は、このトラック用ラッパー／描画アダプターを拡張する。
-    this.root.prepend(node);
+    this.hosts.get(layer).append(node);
     signal.addEventListener('abort', () => this.releaseTrack(track), { once: true });
     if (!clip.placeholder && clip.kind !== 'screen') await this.firstFrame(node, signal, keepPlaying && !clip.still);
     if (clip.still && node instanceof HTMLVideoElement) node.pause();
@@ -215,12 +225,26 @@ class LayerPlayer {
         renderer = new ChromaKeySurface(error => this.fail(error));
         this.keySurfaces.push(renderer);
       }
-      track.renderer = renderer;
-      track.display = renderer.canvas;
       renderer.bind(node, clip.chromaKey);
+      if (clip.still) {
+        // 静止前景は一度だけ透過画像として保持し、動画交換時のWebGL再合成から切り離す。
+        const canvas = document.createElement('canvas');
+        canvas.className = 'scene-media keyed-video still-keyed';
+        canvas.width = renderer.canvas.width;
+        canvas.height = renderer.canvas.height;
+        const context = canvas.getContext('2d');
+        if (!context) { renderer.release(); throw new Error('前景の画像を準備できません'); }
+        context.drawImage(renderer.canvas, 0, 0);
+        renderer.release();
+        track.display = canvas;
+      } else {
+        track.renderer = renderer;
+        track.display = renderer.canvas;
+      }
+      track.display.dataset.clip = clipId;
       track.display.style.zIndex = node.style.zIndex;
       track.display.style.opacity = '0';
-      this.root.prepend(track.display);
+      this.hosts.get(layer).append(track.display);
     }
     return track;
   }
@@ -286,7 +310,7 @@ class LayerPlayer {
       if (completedReservation?.layer === id) continue;
       if (track.node instanceof HTMLVideoElement) {
         track.node.loop = Boolean(track.clip.loop);
-        if (track.clip.loop && track.node.ended) track.node.play().catch(error => this.fail(error));
+        if (track.clip.loop && track.node.ended) this.playTrack(id, track);
       }
     }
     this.drawTargets();
@@ -298,7 +322,8 @@ class LayerPlayer {
       }));
       if (revision !== this.revision || !this.active) return;
       // 全ての最初のフレームが揃ってから、同一描画フレーム内で表示を交換する。
-      for (const [layer, track] of changes) this.showTrack(layer, track);
+      await this.present(changes, transaction.signal);
+      if (revision !== this.revision || !this.active) return;
       // アクティブなトラックは次のトランザクションのabortで破棄しない。
       this.transaction = null;
       this.state = name;
@@ -345,7 +370,7 @@ class LayerPlayer {
 
   showTrack(layer, track) {
     const previous = this.tracks.get(layer);
-    if (previous) this.releaseTrack(previous);
+    if (previous) this.retireTrack(previous);
     this.tracks.delete(layer);
     if (!track) return;
     this.tracks.set(layer, track);
@@ -354,8 +379,52 @@ class LayerPlayer {
     if (track.node instanceof HTMLVideoElement) {
       track.node.addEventListener('ended', () => this.boundary(layer, track));
       this.sound.attachVideo(track.node, track.clip, track.clip.src ?? this.chooseSource(track.clip));
-      if (track.node.paused && !track.clip.still) track.node.play().catch(error => this.fail(error));
+      if (track.node.paused && !track.clip.still) this.playTrack(layer, track);
     }
+  }
+
+  playTrack(layer, track) {
+    track.node.play().catch(error => {
+      // 交換・退出で取り下げた動画の遅いplay失敗から、現在の画面をエラー表示にしない。
+      if (this.active && this.tracks.get(layer) === track && error.name !== 'AbortError') this.fail(error);
+    });
+  }
+
+  present(changes, signal) {
+    return new Promise((resolve, reject) => {
+      let frame;
+      const aborted = () => {
+        cancelAnimationFrame(frame);
+        reject(new DOMException('切り替えを中止', 'AbortError'));
+      };
+      if (signal.aborted) { aborted(); return; }
+      signal.addEventListener('abort', aborted, { once: true });
+      frame = requestAnimationFrame(() => {
+        signal.removeEventListener('abort', aborted);
+        if (signal.aborted) { aborted(); return; }
+        try {
+          // 非表示で準備したWebGLバッファも、表示を交換する描画フレームで再描画する。
+          for (const track of this.tracks.values()) track.renderer?.draw();
+          for (const [, track] of changes) track?.renderer?.draw();
+          for (const [layer, track] of changes) this.showTrack(layer, track);
+          resolve();
+        } catch (error) { reject(error); }
+      });
+    });
+  }
+
+  retireTrack(track) {
+    this.sound?.stopClip(track);
+    this.sound?.detachVideo(track.node);
+    if (track.node instanceof HTMLVideoElement) track.node.pause();
+    track.node.style.opacity = '0';
+    track.display.style.opacity = '0';
+    // 旧動画のsrcをすぐ消すと、iPadの合成前にその動画面が解放されることがある。
+    const pending = {};
+    this.retired.set(track, pending);
+    pending.frame = requestAnimationFrame(() => {
+      pending.frame = requestAnimationFrame(() => this.releaseTrack(track));
+    });
   }
 
   async continueTrack(id, current) {
@@ -368,7 +437,7 @@ class LayerPlayer {
         this.releaseTrack(next);
         return;
       }
-      this.showTrack(id, next);
+      await this.present([[id, next]], controller.signal);
       this.drawTargets();
       this.drawDebug();
     } catch (error) {
@@ -484,6 +553,13 @@ class LayerPlayer {
   }
 
   releaseTrack(track) {
+    if (track.released) return;
+    track.released = true;
+    const pending = this.retired.get(track);
+    if (pending) {
+      cancelAnimationFrame(pending.frame);
+      this.retired.delete(track);
+    }
     this.sound?.stopClip(track);
     this.sound?.detachVideo(track.node);
     track.renderer?.release();
@@ -507,6 +583,7 @@ class LayerPlayer {
     cancelAnimationFrame(this.frame);
     for (const track of this.tracks.values()) this.releaseTrack(track);
     this.tracks.clear();
+    for (const track of this.retired.keys()) this.releaseTrack(track);
     for (const renderer of this.keySurfaces) renderer.dispose();
     this.keySurfaces.length = 0;
     for (const source of this.resources.values()) URL.revokeObjectURL(source);

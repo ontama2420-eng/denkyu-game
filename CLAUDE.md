@@ -1,5 +1,17 @@
 # 電球くん 開発の引き継ぎ
 
+## ちらつきと同居人の下端判定（最新版）
+
+- ROOM2のroommate.rectは[1410,960,1100,1088]。上・左右を変えず、下端だけ2000→2048に拡張。観察・観察2・観察4の全ルートでこの共通判定を使う。電球君や他ROOMの判定は変更しない。
+- LayerPlayerは各レイヤーの.scene-layerホストを入室時に一度だけ作る。makeTrackでroot全体にprependし直さず、同じホストの中に準備する。z順と2728×2048の座標・拡大縮小は維持する。
+- present(changes,signal)はrequestAnimationFrameで表示交換を行う。非表示の準備中に破棄されたWebGLバッファも、交換するフレームでdrawし直す。全変更を同じフレームで交換し、フェードを使わない。goと独立nextClipのどちらもこの経路を使う。中止時はrAFもキャンセルする。
+- showTrackは旧トラックを即releaseせずretireTrackに渡す。表示はすぐ隠し、動画と音声・stopOnClipEnd指定の効果音はその時点で止める。srcの削除・load・DOMとGPU面の解放は2回のrAF後に行う。retiredキューはstop時にも全解放する。releaseTrackはreleasedフラグで二重解放を防ぎ、遅いabortやcleanupが再利用済みの描画面を消さないようにする。
+- clip.stillの緑抜き前景は、初回WebGL draw直後に原寸Canvas2Dへ透過コピーする。その後は静止画像だけを表示し、借りたWebGL面を返す。停止した前景をpreserveDrawingBuffer=falseの動画描画面に長期保持しない。静止コピーはnative動画を残してメタデータを維持するが、表示は2D画像だけ。通常の動画前景はstillを付けず従来の動画描画にする。
+- ChromaKeySurface.bindでは同じcanvas.width/heightを再代入しない。不要なバッファ初期化を避ける。色、輪郭、原寸、解像度、音声設定、素材は変更しない。
+- playTrackは現在も有効なトラックの実エラーのみ表示する。交換・退出で取り消された古いplayのAbortError等から全画面エラー表示に切り替えない。
+- 影響範囲はROOM2の設定と共通レイヤー処理・CSS・クロマキー。game.js、音声管理、ROOM1/ROOM1.5の設定は変更しない。ROOM1.5と音声の回帰確認を行う。iPadの実機症状が消えたとPCの確認だけで断定しない。
+- 原理の参考: WebGLの描画バッファとpreserveDrawingBufferの仕様 https://registry.khronos.org/webgl/specs/latest/1.0/ 。原因の実機断定ではなく、表示交換とバッファ保持の対策として実装した。
+
 ## 音声準備の追加仕様（最新版）
 
 - `audio-manager.js` はGameAudioManager（文書内で1つのAudioContext）、RoomAudio（ROOM単位の音声と読み込み）、GameAudioVoice（独立した再生枠）、VideoAudioBinding（動画時刻への追従）を定義する。indexでlayer-player.js・game.jsより前に読む。game.jsで作ったmanagerをLayerPlayerにも渡し、`window.gameAudio` と `gameAudio.current` で現在のROOMの共通APIを利用できる。

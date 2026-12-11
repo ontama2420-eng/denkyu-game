@@ -23,7 +23,7 @@
     ],
     targets: {
       bulb: { label: '電球君', rect: [1100, 700, 460, 520] },
-      roommate: { label: '同居人', rect: [1410, 960, 1100, 1040] },
+      roommate: { label: '同居人', rect: [1410, 960, 1100, 1088] },
     },
     clips: {
       enter: video('水くみ', 'enter'),

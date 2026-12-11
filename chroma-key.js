@@ -89,8 +89,9 @@ class ChromaKeySurface {
     if (Math.max(video.videoWidth, video.videoHeight) > gl.getParameter(gl.MAX_TEXTURE_SIZE)) {
       throw new Error('この端末で扱える動画サイズを超えています');
     }
-    this.canvas.width = video.videoWidth;
-    this.canvas.height = video.videoHeight;
+    // 同じ大きさでも再代入すると描画バッファが初期化されるので避ける。
+    if (this.canvas.width !== video.videoWidth) this.canvas.width = video.videoWidth;
+    if (this.canvas.height !== video.videoHeight) this.canvas.height = video.videoHeight;
     gl.viewport(0, 0, this.canvas.width, this.canvas.height);
     this.draw();
     const update = () => {
