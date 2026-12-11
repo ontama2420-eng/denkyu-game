@@ -96,6 +96,8 @@ sound?.stop('bellOnce');
 gameAudio.setMasterVolume(0.8); // 全音声の音量
 ```
 
+動画の音声だけを操作する場合は、`sound.bindings.get(videoElement)?.voice.id` でその動画の音声idを取得し、同じpause・resumeSound・stop・setVolumeを使います。音声だけの一時停止では動画を止めず、再開時は動画の現在時刻に合わせます。動画内音声のループは、同期を保つため各動画のloop設定に従います。
+
 ### 5. ROOM移行・ゲームオーバー・iPad
 
 ROOM移行と通常の終了画面では元のROOMの全音声を停止します。ゲームオーバー画面（`retryOnTap: true`）へ入る際もBGM・環境音・効果音・動画内音声を停止します。終了画面のaudioコマンドに専用の音を設定すれば、その後で再生できます。リトライ時は古い音声と予約・合図の履歴を捨て、最初から再開します。音声を読み込み中にROOMを抜けても、遅れて音が鳴り始めないようにしています。

@@ -156,8 +156,18 @@ class RoomAudio {
     return this.play(options.id, this.catalog[name], options);
   }
 
-  pause(id) { this.voices.get(id)?.pause(); }
-  resumeSound(id) { this.voices.get(id)?.play(); }
+  pause(id) {
+    const voice = this.voices.get(id);
+    if (voice?.video) voice.manualPaused = true;
+    voice?.pause();
+  }
+  resumeSound(id) {
+    const voice = this.voices.get(id);
+    if (voice?.video) {
+      voice.manualPaused = false;
+      voice.binding.sync(true);
+    } else voice?.play();
+  }
   stop(id) { this.voices.get(id)?.stop(); }
   setVolume(id, value) { this.voices.get(id)?.setVolume(value); }
   setLoop(id, value) { this.voices.get(id)?.setLoop(value); }
@@ -348,6 +358,7 @@ class VideoAudioBinding {
     for (const type of this.events) video.addEventListener(type, this.sync);
     if (this.voice) {
       this.voice.video = true;
+      this.voice.binding = this;
       this.voice.pause();
       this.voice.ready.then(() => this.sync(true));
     }
@@ -356,7 +367,7 @@ class VideoAudioBinding {
   sync(force = false) {
     const voice = this.voice, video = this.video;
     if (!voice || voice.state === 'stopped') return;
-    if (video.paused || video.ended || video.seeking || this.scope.suspended) { voice.pause(); return; }
+    if (voice.manualPaused || video.paused || video.ended || video.seeking || this.scope.suspended) { voice.pause(); return; }
     voice.setLoop(video.loop);
     voice.loopEnd = Number.isFinite(video.duration) ? Math.min(video.duration, voice.buffer?.duration ?? video.duration) : 0;
     const changedRate = voice.rate !== video.playbackRate;
