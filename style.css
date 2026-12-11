@@ -113,7 +113,19 @@ p { margin: 0; }
 .scene-placeholder, .scene-media, .scene-taps, .scene-retry {
   position: absolute;
 }
-.scene-media { inset: 0; width: 100%; height: 100%; object-fit: contain; }
+.scene-media { inset: 0; width: 100%; height: 100%; object-fit: contain; pointer-events: none; }
+.key-source { opacity: 0 !important; pointer-events: none; }
+.keyed-video { pointer-events: none; }
+.scene-end-screen {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 0.9rem;
+  text-align: center;
+  background: radial-gradient(ellipse at center, #4b341b, #18120c 73%);
+}
 .scene-placeholder {
   display: grid;
   place-content: center;

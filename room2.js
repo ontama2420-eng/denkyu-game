@@ -1,52 +1,78 @@
-// 本番素材では placeholder を削除し、src または sources を指定する。
-// 時間は秒、矩形は2728×2048座標。レイヤーを省略すると現在の再生を維持する。
+// 日本語の元素材名と配信用ファイルの対応はREADMEに記載する。
 (() => {
-  const placeholder = (label, duration, color, rect, loop = false) => ({
-    label, duration, loop, placeholder: { color, rect },
+  const path = 'assets/room2/';
+  const key = { enabled: true, color: '#00FF00', similarity: 0.12, smoothness: 0.08, spill: 0.9 };
+  const video = (label, file, loop = false, extra = {}) => ({
+    label, src: path + file + '.mp4', loop, ...extra,
   });
+  const roommate = (label, file, loop = false, extra = {}) =>
+    video(label, file, loop, { chromaKey: key, ...extra });
   ROOMS.room2 = {
     engine: 'layers',
     next: 'room1.5',
     initial: 'arrival',
-    debug: true,
+    debug: false,
     music: null,
     layers: [
       { id: 'background', z: 0 },
       { id: 'bulb', z: 10 },
       { id: 'roommate', z: 20 },
       { id: 'combined', z: 30 },
+      { id: 'foreground', z: 40 },
     ],
     targets: {
-      bulb: { label: '電球君', rect: [330, 650, 700, 1000] },
-      roommate: { label: '同居人', rect: [1640, 620, 760, 1060] },
+      bulb: { label: '電球君', rect: [1100, 700, 460, 520] },
+      roommate: { label: '同居人', rect: [1410, 960, 1100, 1040] },
     },
     clips: {
-      background: { label: '背景', kind: 'image', placeholder: { color: '#30281f', rect: [0, 0, 2728, 2048] } },
-      enter: placeholder('部屋に入って水をくむ電球君', 3, '#ffdc76', [330, 650, 700, 1000]),
-      idle: placeholder('立ち止まる電球君', 2, '#ffdc76', [330, 650, 700, 1000], true),
-      observe: placeholder('クラッカーを観察する同居人', 2.5, '#7cced8', [1640, 620, 760, 1060], true),
-      approach: placeholder('同居人に近づく。帽子をかぶれと言われる', 3, '#b8a3e8', [280, 570, 2150, 1140]),
-      idle2: placeholder('立ち止まる電球君２', 2, '#ffdc76', [330, 650, 700, 1000], true),
-      look: placeholder('ひもを見る', 1.5, '#7cced8', [1640, 620, 760, 1060]),
-      pull: placeholder('ひもを引っ張る', 2.5, '#7cced8', [1640, 620, 760, 1060], true),
-      return: placeholder('部屋に戻る', 2.5, '#ffdc76', [330, 650, 700, 1000]),
-      stand: placeholder('たちあがる', 1.5, '#7cced8', [1640, 620, 760, 1060]),
-      strong: placeholder('強く引っ張る', 2, '#efb579', [1640, 620, 760, 1060], true),
-      burst: placeholder('クラッカー破裂', 1.5, '#ea908c', [280, 570, 2150, 1140]),
-      broken: placeholder('電球君が割れてゲームオーバー', 2, '#bf8ba1', [280, 570, 2150, 1140], true),
+      enter: video('水くみ', 'enter'),
+      filling: video('くみ中', 'filling', true),
+      observe: roommate('観察', 'observe', true),
+      hat: video('帽子をかぶれ', 'hat'),
+      idle: video('立ち止まる', 'idle', true),
+      observe1: roommate('観察１', 'observe1', false, { nextClip: 'observe2' }),
+      observe2: roommate('観察２', 'observe2', true),
+      home: video('部屋にもどる', 'home'),
+      observe3: roommate('観察３', 'observe3', false, { nextClip: 'observe4' }),
+      observe4: roommate('観察４', 'observe4', true),
+      gameover: video('ゲームオーバー', 'gameover'),
+      overScreen: { kind: 'screen', label: 'ゲームオーバー', instruction: '画面をタップしてやり直す' },
+      foreground: video('前景', 'foreground', false, { chromaKey: key, still: true }),
     },
     states: {
-      arrival: { layers: { background: 'background', bulb: 'enter', roommate: 'observe' }, ended: { bulb: 'waiting' } },
-      waiting: { layers: { bulb: 'idle' }, taps: { roommate: { to: 'approach', afterLoop: 'roommate' } } },
-      approach: { layers: { bulb: null, roommate: null, combined: 'approach' }, ended: { combined: 'branch' } },
-      branch: { layers: { combined: null, bulb: 'idle2', roommate: 'look' }, ended: { roommate: 'pulling' }, taps: { bulb: { to: 'returning' } } },
-      pulling: { layers: { roommate: 'pull' }, taps: { bulb: { to: 'returning' }, roommate: { to: 'standing', afterLoop: 'roommate' } } },
-      standing: { layers: { roommate: 'stand' }, ended: { roommate: 'strong' }, taps: { bulb: { to: 'returning' } } },
-      strong: { layers: { roommate: 'strong' }, taps: { bulb: { to: 'returning' }, roommate: { to: 'burst', afterLoop: 'roommate' } } },
-      // 同居人のレイヤーを省略し、再生中の位置と状態を維持する。
-      returning: { layers: { bulb: 'return' }, ended: { bulb: '$next' } },
-      burst: { layers: { bulb: null, roommate: null, combined: 'burst' }, ended: { combined: 'gameover' } },
-      gameover: { layers: { combined: 'broken' }, retryOnTap: true },
+      arrival: {
+        layers: { background: null, bulb: 'enter', roommate: 'observe', foreground: 'foreground' },
+        ended: { bulb: 'waiting' },
+      },
+      waiting: {
+        layers: { bulb: 'filling' },
+        taps: { roommate: { to: 'approach', afterLoop: 'roommate' } },
+      },
+      approach: {
+        layers: { bulb: null, roommate: null, combined: 'hat' },
+        ended: { combined: 'branch' },
+      },
+      branch: {
+        layers: { combined: null, bulb: 'idle', roommate: 'observe1' },
+        taps: {
+          bulb: { to: 'returning' },
+          roommate: { to: 'escalating', afterLoop: 'roommate', whenClip: { layer: 'roommate', id: 'observe2' } },
+        },
+      },
+      escalating: {
+        layers: { roommate: 'observe3' },
+        taps: {
+          bulb: { to: 'returning' },
+          roommate: { to: 'burst', afterLoop: 'roommate', whenClip: { layer: 'roommate', id: 'observe4' } },
+        },
+      },
+      // 同居人は独立再生を続け、観察１→２・観察３→４も帰宅中に継続する。
+      returning: { layers: { bulb: 'home' }, ended: { bulb: '$next' } },
+      burst: {
+        layers: { bulb: null, roommate: null, combined: 'gameover' },
+        ended: { combined: 'gameover' },
+      },
+      gameover: { layers: { combined: 'overScreen', foreground: null }, retryOnTap: true },
     },
   };
 })();
