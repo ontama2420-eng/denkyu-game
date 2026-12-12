@@ -20,6 +20,7 @@
   let sound;
   let soundTrack;
   let preparation;
+  let finishPresentation = () => {};
   function playerFor(id) {
     if (!players.has(id)) players.set(id, new LayerPlayer(stage, next => {
       if (Object.hasOwn(ROOMS, next)) enterRoom(next);
@@ -121,6 +122,7 @@
   }
 
   function playClip(initialVideo = null) {
+    finishPresentation();
     transition?.abort();
     transition = new AbortController();
     const { signal } = transition;
@@ -144,10 +146,15 @@
       if (signal.aborted) return;
       sound?.detachVideo(movie);
       sound?.stopClip(soundTrack);
-      movie?.pause();
-      movie?.classList.remove('is-visible');
+      const outgoing = movie;
+      outgoing?.pause();
+      // 次の動画を上に出し、旧動画面は合成完了までその下に残す。
+      incoming.classList.add('is-visible');
+      if (outgoing && outgoing !== incoming) {
+        outgoing.classList.add('is-retiring');
+        outgoing.classList.remove('is-visible');
+      }
       movie = incoming;
-      movie.classList.add('is-visible');
       sound?.attachVideo(movie, clip, room.directory + clip.file);
       const currentSoundTrack = { clip, clipId: clip.id };
       soundTrack = currentSoundTrack;
@@ -174,14 +181,33 @@
       target.hidden = !clip.hit;
       updateDebug();
 
-      const following = room.clips[index + 1];
+      const currentRoom = room;
+      const following = currentRoom.clips[index + 1];
       const standby = movies.find(video => video !== movie);
-      if (following) {
-        warmNext(standby, room, following);
-      } else if (Object.hasOwn(ROOMS, room.next) && ROOMS[room.next].engine !== 'layers') {
-        const nextRoom = ROOMS[room.next];
-        warmNext(standby, nextRoom, nextRoom.clips[0]);
-      }
+      const warmFollowing = () => {
+        if (signal.aborted || movie !== incoming) return;
+        if (following) warmNext(standby, currentRoom, following);
+        else if (Object.hasOwn(ROOMS, currentRoom.next) && ROOMS[currentRoom.next].engine !== 'layers') {
+          const nextRoom = ROOMS[currentRoom.next];
+          warmNext(standby, nextRoom, nextRoom.clips[0]);
+        }
+      };
+      if (outgoing && outgoing !== incoming) {
+        let firstFrame, secondFrame;
+        const cleanup = () => {
+          cancelAnimationFrame(firstFrame);
+          cancelAnimationFrame(secondFrame);
+          outgoing.classList.remove('is-retiring');
+          if (finishPresentation === cleanup) finishPresentation = () => {};
+        };
+        finishPresentation = cleanup;
+        firstFrame = requestAnimationFrame(() => {
+          secondFrame = requestAnimationFrame(() => {
+            cleanup();
+            warmFollowing();
+          });
+        });
+      } else warmFollowing();
     }
 
     function playbackError() {
@@ -214,6 +240,7 @@
   }
 
   function enterRoom(id) {
+    finishPresentation();
     const previous = layered;
     previous?.deactivate();
     sound?.stopScope();
@@ -265,6 +292,7 @@
   }
 
   function finishRun() {
+    finishPresentation();
     transition?.abort();
     layered?.deactivate();
     layered?.stop();
