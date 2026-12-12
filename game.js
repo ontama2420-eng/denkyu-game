@@ -14,6 +14,7 @@
   const audioManager = new GameAudioManager();
   window.gameAudio = audioManager;
   const preloader = new RoomPreloader();
+  const room1Surface = new Room1Surface(stage);
   const players = new Map();
   const initialMovies = new Map();
   let layered = null;
@@ -158,13 +159,32 @@
     const incoming = initialVideo instanceof HTMLVideoElement ? initialVideo : movies.find(video => video !== movie);
     const preparedFrame = prepare(incoming, room, clip);
 
+    let revealed = false;
+    let presentationFrame;
+    function waitForFrame() {
+      if ('requestVideoFrameCallback' in incoming) presentationFrame = incoming.requestVideoFrameCallback(reveal);
+      else {
+        for (const event of ['playing', 'loadeddata', 'seeked']) incoming.addEventListener(event, reveal, { once: true, signal });
+      }
+    }
+    signal.addEventListener('abort', () => {
+      if (presentationFrame !== undefined) incoming.cancelVideoFrameCallback(presentationFrame);
+    }, { once: true });
+
     function reveal() {
-      if (signal.aborted) return;
+      if (signal.aborted || revealed) return;
+      // 準備が間に合わない場合も、旧素材の遅い通知で表示入力を交換しない。
+      if (incoming.readyState < 2 || incoming.seeking || incoming.currentSrc !== incoming.src) {
+        waitForFrame();
+        return;
+      }
+      revealed = true;
       sound?.detachVideo(movie);
       sound?.stopClip(soundTrack);
       const outgoing = movie;
       outgoing?.pause();
       // 次の動画を上に出し、旧動画面は合成完了までその下に残す。
+      room1Surface.show(incoming, clip.id);
       incoming.classList.add('is-visible');
       if (outgoing && outgoing !== incoming) {
         outgoing.classList.add('is-retiring');
@@ -247,12 +267,7 @@
     if (preparedFrame) {
       // 先頭フレームは先読み時にデコード済み。再開後のrVFCを待ち直さない。
       reveal();
-    } else if ('requestVideoFrameCallback' in incoming) {
-      const frame = incoming.requestVideoFrameCallback(reveal);
-      signal.addEventListener('abort', () => incoming.cancelVideoFrameCallback(frame), { once: true });
-    } else {
-      incoming.addEventListener('playing', reveal, { once: true, signal });
-    }
+    } else waitForFrame();
     incoming.play().catch(playbackError);
   }
 
@@ -270,6 +285,7 @@
     action.disabled = false;
     panel.hidden = true;
     if (room.engine === 'layers') {
+      room1Surface.hide();
       clip = null;
       ready = false;
       overlay.hidden = true;
@@ -309,6 +325,7 @@
   }
 
   function finishRun() {
+    room1Surface.hide();
     finishPresentation();
     transition?.abort();
     layered?.deactivate();
