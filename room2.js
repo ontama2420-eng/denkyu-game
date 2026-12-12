@@ -29,7 +29,7 @@
       enter: video('水くみ', 'enter'),
       filling: video('くみ中', 'filling', true, { src: path + 'filling.mp4?v=filling-update-1' }),
       observe: roommate('観察', 'observe', true),
-      hat: video('帽子をかぶれ', 'hat'),
+      hat: video('帽子をかぶれ', 'hat', false, { src: path + 'hat.mp4?v=hat-update-1' }),
       idle: video('立ち止まる', 'idle', true),
       observe1: roommate('観察１', 'observe1', false, { nextClip: 'observe2' }),
       observe2: roommate('観察２', 'observe2', true),
