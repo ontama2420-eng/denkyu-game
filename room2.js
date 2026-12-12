@@ -38,7 +38,7 @@
       observe4: roommate('観察４', 'observe4', true),
       gameover: video('ゲームオーバー', 'gameover'),
       overScreen: { kind: 'screen', label: 'ゲームオーバー', instruction: '画面をタップしてやり直す' },
-      foreground: video('前景', 'foreground', false, { chromaKey: key, still: true }),
+      foreground: video('前景', 'foreground', false, { src: path + 'foreground.mp4?v=foreground-update-1', chromaKey: key, still: true }),
     },
     states: {
       arrival: {
