@@ -47,7 +47,7 @@ class GameAudioManager {
     return scope;
   }
 
-  get current() { return [...this.scopes].find(scope => scope.active) ?? null; }
+  get current() { return [...this.scopes].find(scope => scope.active && !scope.prepared) ?? null; }
 
   videoSettings(room, clip) {
     const defaults = room.audio?.video ?? {};

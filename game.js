@@ -13,15 +13,20 @@
   const warmups = new WeakMap();
   const audioManager = new GameAudioManager();
   window.gameAudio = audioManager;
-  const layered = new LayerPlayer(stage, (id, frame) => {
-    if (Object.hasOwn(ROOMS, id)) enterRoom(id, frame);
-    else showPanel('おしまい', 'つづきは制作中です', 'もう一度遊ぶ', () => enterRoom('room1'));
-  }, audioManager);
+  const preloader = new RoomPreloader();
+  const players = new Map();
+  const initialMovies = new Map();
+  let layered = null;
   let sound;
   let soundTrack;
-  let roomRevision = 0;
-  let hold = null;
-  let holdFrames = [];
+  let preparation;
+  function playerFor(id) {
+    if (!players.has(id)) players.set(id, new LayerPlayer(stage, next => {
+      if (Object.hasOwn(ROOMS, next)) enterRoom(next);
+      else finishRun();
+    }, audioManager));
+    return players.get(id);
+  }
   let room;
   let index = 0;
   let clip;
@@ -32,7 +37,6 @@
   let point = '';
 
   function showPanel(title, detail, label, onClick) {
-    clearHold();
     heading.textContent = title;
     message.textContent = detail;
     message.hidden = !detail;
@@ -42,39 +46,6 @@
       onClick(event);
     };
     panel.hidden = false;
-  }
-
-  function clearHold() {
-    for (const frame of holdFrames) cancelAnimationFrame(frame);
-    holdFrames = [];
-    hold?.remove();
-    hold = null;
-  }
-
-  function keepFrame(frame) {
-    if (!frame && layered.active) frame = layered.captureFrame();
-    if (!frame && movie?.readyState >= 2) {
-      frame = document.createElement('canvas');
-      frame.width = REFERENCE.width;
-      frame.height = REFERENCE.height;
-      frame.getContext('2d').drawImage(movie, 0, 0, frame.width, frame.height);
-    }
-    if (!frame) return;
-    clearHold();
-    hold = frame;
-    hold.id = 'stage-hold';
-    hold.setAttribute('aria-hidden', 'true');
-    stage.append(hold);
-  }
-
-  function revealRoom(revision) {
-    if (!hold) return;
-    const image = hold;
-    holdFrames.push(requestAnimationFrame(() => {
-      holdFrames.push(requestAnimationFrame(() => {
-        if (roomRevision === revision && hold === image) clearHold();
-      }));
-    }));
   }
 
   function updateDebug() {
@@ -117,40 +88,39 @@
 
   function warmNext(video, nextRoom, nextClip) {
     prepare(video, nextRoom, nextClip);
-    // 音声付き素材は先に再生せず、通常の先読みを利用する。
-    if (nextRoom.videoSound) return;
-    let frame;
-    let timer;
-    const warmup = {
-      source: video.getAttribute('src'),
-      cancel() {
+    return new Promise(resolve => {
+      let frame, timer, settled = false;
+      const warmup = {
+        source: video.getAttribute('src'),
+        cancel() {
+          clearTimeout(timer);
+          if (frame !== undefined) video.cancelVideoFrameCallback(frame);
+          video.removeEventListener('playing', primed);
+          video.removeEventListener('error', failed);
+          if (warmups.get(video) === warmup) warmups.delete(video);
+          if (!settled) { settled = true; resolve(false); }
+        },
+      };
+      function primed() {
+        if (warmups.get(video) !== warmup) return;
+        video.pause();
         clearTimeout(timer);
-        if (frame !== undefined) video.cancelVideoFrameCallback(frame);
         video.removeEventListener('playing', primed);
-        if (warmups.get(video) === warmup) warmups.delete(video);
-      },
-    };
-    function primed() {
-      if (warmups.get(video) !== warmup) return;
-      video.pause();
-      clearTimeout(timer);
-      video.removeEventListener('playing', primed);
-      // レコードは次の切り替えまで残し、最初のフレームを保持する。
-    }
-    warmups.set(video, warmup);
-    if ('requestVideoFrameCallback' in video) frame = video.requestVideoFrameCallback(primed);
-    else video.addEventListener('playing', primed, { once: true });
-    timer = setTimeout(() => {
-      if (warmups.get(video) !== warmup) return;
-      warmup.cancel();
-      video.pause();
-    }, 5000);
-    video.play().catch(() => {
-      if (warmups.get(video) === warmup) warmup.cancel();
+        video.removeEventListener('error', failed);
+        settled = true;
+        resolve(true);
+      }
+      function failed() { warmup.cancel(); video.pause(); }
+      warmups.set(video, warmup);
+      if ('requestVideoFrameCallback' in video) frame = video.requestVideoFrameCallback(primed);
+      else video.addEventListener('playing', primed, { once: true });
+      video.addEventListener('error', failed, { once: true });
+      timer = setTimeout(failed, 15000);
+      video.play().catch(failed);
     });
   }
 
-  function playClip() {
+  function playClip(initialVideo = null) {
     transition?.abort();
     transition = new AbortController();
     const { signal } = transition;
@@ -167,7 +137,7 @@
       target.style.height = `${height / REFERENCE.height * 100}%`;
       target.setAttribute('aria-label', clip.label);
     }
-    const incoming = movies.find(video => video !== movie);
+    const incoming = initialVideo instanceof HTMLVideoElement ? initialVideo : movies.find(video => video !== movie);
     prepare(incoming, room, clip);
 
     function reveal() {
@@ -203,7 +173,6 @@
       overlay.hidden = false;
       target.hidden = !clip.hit;
       updateDebug();
-      revealRoom(roomRevision);
 
       const following = room.clips[index + 1];
       const standby = movies.find(video => video !== movie);
@@ -233,7 +202,9 @@
     }
 
     incoming.addEventListener('error', playbackError, { once: true, signal });
-    if ('requestVideoFrameCallback' in incoming) {
+    if (initialVideo instanceof HTMLVideoElement) {
+      reveal();
+    } else if ('requestVideoFrameCallback' in incoming) {
       const frame = incoming.requestVideoFrameCallback(reveal);
       signal.addEventListener('abort', () => incoming.cancelVideoFrameCallback(frame), { once: true });
     } else {
@@ -242,10 +213,9 @@
     incoming.play().catch(playbackError);
   }
 
-  function enterRoom(id, frame) {
-    const revision = ++roomRevision;
-    keepFrame(frame);
-    layered.stop();
+  function enterRoom(id) {
+    const previous = layered;
+    previous?.deactivate();
     sound?.stopScope();
     sound = null;
     soundTrack = null;
@@ -253,47 +223,70 @@
     room = ROOMS[id];
     index = 0;
     music.pause();
-    music.removeAttribute('src');
-    music.load();
     action.disabled = false;
+    panel.hidden = true;
     if (room.engine === 'layers') {
       clip = null;
       ready = false;
       overlay.hidden = true;
       coordinates.hidden = true;
-      panel.hidden = true;
       for (const video of movies) {
         warmups.get(video)?.cancel();
         video.classList.remove('is-visible');
         video.pause();
-        video.removeAttribute('src');
-        video.load();
       }
       movie = null;
-      layered.start(id, {
-        ready: () => revealRoom(revision),
-        error: () => { if (roomRevision === revision) clearHold(); },
-      });
+      for (const video of movies) requestAnimationFrame(() => requestAnimationFrame(() => {
+        if (video !== movie && !warmups.has(video)) {
+          video.removeAttribute('src');
+          video.load();
+        }
+      }));
+      layered = playerFor(id);
+      if (layered.preparedChanges) layered.activate();
+      else if (location.protocol === 'file:') layered.start(id, { resources: preloader.resources });
+      else throw new Error('次のROOMの準備が完了していません: ' + id);
     } else {
-      sound = audioManager.createScope(room, path => bufferedClips.get(path) ?? path);
-      const scope = sound;
-      const videos = room.clips.filter(item => audioManager.videoSettings(room, item).enabled)
-        .map(item => room.directory + item.file);
-      const begin = () => {
-        if (revision !== roomRevision) return;
-        action.disabled = false;
-        scope.startRoom();
-        playClip();
-      };
-      if (scope.paths(videos).length) {
-        action.disabled = true;
-        heading.textContent = '電球くん';
-        message.textContent = '音声を準備しています';
-        message.hidden = false;
-        panel.hidden = false;
-        scope.prepare(videos).then(begin);
-      } else begin();
+      layered = null;
+      const entry = initialMovies.get(id);
+      sound = entry?.sound ?? audioManager.createScope(room, path => bufferedClips.get(path) ?? path);
+      sound.prepared = false;
+      sound.startRoom();
+      playClip(entry?.video);
+      initialMovies.delete(id);
     }
+    // 旧ROOMはすでに非表示。切り替え後に再生資源を解放する。
+    if (previous && previous !== layered) {
+      const revision = previous.revision;
+      requestAnimationFrame(() => requestAnimationFrame(() => {
+        if (!previous.active && previous.revision === revision) previous.stop();
+      }));
+    }
+  }
+
+  function finishRun() {
+    transition?.abort();
+    layered?.deactivate();
+    layered?.stop();
+    layered = null;
+    sound?.stopScope();
+    sound = null;
+    soundTrack = null;
+    clip = null;
+    ready = false;
+    overlay.hidden = true;
+    coordinates.hidden = true;
+    for (const video of movies) {
+      warmups.get(video)?.cancel();
+      video.pause();
+      video.classList.remove('is-visible');
+    }
+    movie = null;
+    showPanel('おしまい', 'つづきは制作中です', 'もう一度遊ぶ', async () => {
+      await prepareStart('room1');
+      await startRun('room1');
+    });
+    action.focus();
   }
 
   function advance() {
@@ -306,25 +299,7 @@
       enterRoom(room.next);
       return;
     }
-    transition.abort();
-    clip = null;
-    ready = false;
-    overlay.hidden = true;
-    for (const video of movies) {
-      warmups.get(video)?.cancel();
-      video.classList.remove('is-visible');
-      video.removeAttribute('src');
-      video.load();
-    }
-    movie = null;
-    prepare(movies[0], ROOMS.room1, ROOMS.room1.clips[0]);
-    music.pause();
-    sound?.stopScope();
-    sound = null;
-    soundTrack = null;
-    updateDebug();
-    showPanel('おしまい', 'つづきは制作中です', 'もう一度遊ぶ', () => enterRoom('room1'));
-    action.focus();
+    finishRun();
   }
 
   function inspectPoint(event) {
@@ -364,34 +339,58 @@
   new ResizeObserver(layoutOverlay).observe(stage);
   const requestedRoom = new URLSearchParams(location.search).get('room');
   const firstRoomId = requestedRoom && Object.hasOwn(ROOMS, requestedRoom) ? requestedRoom : 'room1';
-  showPanel('電球くん', '', 'START', () => enterRoom(firstRoomId));
+  showPanel('電球くん', '', 'START', () => startRun(firstRoomId));
 
-  async function prepareStart() {
-    const firstRoom = ROOMS[firstRoomId];
-    if (firstRoom.engine === 'layers') return;
-    if (location.protocol === 'https:' || location.protocol === 'http:') {
-      action.disabled = true;
-      message.hidden = false;
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 45000);
-      let loaded = 0;
-      message.textContent = `動画を準備しています（0 / ${firstRoom.clips.length}）`;
-      await Promise.allSettled(firstRoom.clips.map(async item => {
-        const path = firstRoom.directory + item.file;
-        const response = await fetch(path, { signal: controller.signal });
-        if (!response.ok) throw new Error(path);
-        const video = await response.blob();
-        bufferedClips.set(path, URL.createObjectURL(video));
-        loaded += 1;
-        message.textContent = `動画を準備しています（${loaded} / ${firstRoom.clips.length}）`;
-      }));
-      clearTimeout(timer);
-      message.hidden = true;
+  async function startRun(id) {
+    action.disabled = true;
+    try {
+      await preparation;
+      await Promise.all([
+        ...[...players.values()].filter(player => player.preparing).map(player => player.prepareSound()),
+        ...[...initialMovies.values()].map(entry => entry.sound.prepare(entry.audioVideos)),
+      ]);
+      enterRoom(id);
+    } catch (error) {
+      showPanel('準備できませんでした', error.message, 'もう一度試す', () => prepareStart(id));
       action.disabled = false;
     }
-    warmNext(movies[0], firstRoom, firstRoom.clips[0]);
+  }
+
+  function prepareStart(id = firstRoomId) {
+    action.disabled = true;
+    message.hidden = false;
+    preparation = (async () => {
+      for (const player of players.values()) { player.deactivate(); player.stop(); }
+      for (const entry of initialMovies.values()) entry.sound.stopScope();
+      initialMovies.clear();
+      const ids = await preloader.load(id, (done, total) => {
+        message.textContent = '動画を準備しています（' + done + ' / ' + total + '）';
+      });
+      for (const [path, url] of preloader.resources) bufferedClips.set(path, url);
+      for (const current of location.protocol === 'file:' ? [id] : ids) {
+        const config = ROOMS[current];
+        if (config.engine === 'layers') await playerFor(current).prewarm(current, preloader.resources);
+        else {
+          const video = movies[0];
+          const scope = audioManager.createScope(config, path => bufferedClips.get(path) ?? path);
+          scope.prepared = true;
+          const audioVideos = config.clips.filter(item => audioManager.videoSettings(config, item).enabled)
+            .map(item => config.directory + item.file);
+          initialMovies.set(current, { video, sound: scope, audioVideos });
+          if (!await warmNext(video, config, config.clips[0])) throw new Error('最初の動画を再生できません');
+        }
+      }
+      message.hidden = true;
+      action.textContent = 'START';
+      action.onclick = () => { audioManager.unlock(); startRun(id); };
+      action.disabled = false;
+    })();
+    preparation.catch(error => {
+      showPanel('準備できませんでした', error.message, 'もう一度試す', () => prepareStart(id));
+      action.disabled = false;
+    });
+    return preparation;
   }
 
   prepareStart();
 })();
-

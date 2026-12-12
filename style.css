@@ -101,7 +101,7 @@ p { margin: 0; }
   pointer-events: none;
 }
 
-#layer-scene {
+#layer-scene, .layer-scene {
   position: absolute;
   inset: 0;
   overflow: hidden;
@@ -110,15 +110,7 @@ p { margin: 0; }
 }
 
 #panel { z-index: 3; }
-#stage-hold {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  object-fit: contain;
-  z-index: 4;
-  pointer-events: auto;
-}
+.is-preparing, .is-preparing * { pointer-events: none !important; }
 .scene-placeholder, .scene-media, .scene-taps, .scene-retry {
   position: absolute;
 }

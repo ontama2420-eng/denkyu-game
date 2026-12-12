@@ -6,6 +6,7 @@ class LayerPlayer {
     this.audioManager = audioManager;
     this.root = document.createElement('div');
     this.root.id = 'layer-scene';
+    this.root.className = 'layer-scene';
     this.root.hidden = true;
     stage.append(this.root);
     this.tracks = new Map();
@@ -21,6 +22,7 @@ class LayerPlayer {
     this.busy = false;
     this.active = false;
     this.visibilityHandler = () => {
+      if (!this.active || this.preparing) return;
       this.lastTime = performance.now();
       for (const [id, track] of this.tracks) {
         if (track.node instanceof HTMLVideoElement && !track.finished && !track.clip.still) {
@@ -31,7 +33,7 @@ class LayerPlayer {
     };
     document.addEventListener('visibilitychange', this.visibilityHandler);
     this.keyHandler = event => {
-      if (this.active && event.key.toLowerCase() === 'd' && !event.repeat) {
+      if (this.active && !this.preparing && event.key.toLowerCase() === 'd' && !event.repeat) {
         this.debug = !this.debug;
         this.drawDebug();
       }
@@ -42,14 +44,20 @@ class LayerPlayer {
   async start(id, callbacks = {}) {
     this.stop();
     this.startCallbacks = callbacks;
+    this.preparing = Boolean(callbacks.prewarm);
     this.active = true;
     this.id = id;
     this.room = ROOMS[id];
     this.sound = this.audioManager.createScope(this.room, path => this.resources.get(path) ?? path);
+    this.sound.prepared = this.preparing;
     this.roomAudioStarted = false;
     const query = new URLSearchParams(location.search);
     this.debug = query.has('debug') ? query.get('debug') === '1' : Boolean(this.room.debug);
     this.root.hidden = false;
+    this.root.classList.toggle('is-preparing', this.preparing);
+    this.root.style.opacity = this.preparing ? '0' : '';
+    if (this.preparing) this.root.removeAttribute('id');
+    else this.root.id = 'layer-scene';
     this.root.replaceChildren();
     this.hosts = new Map(this.room.layers.map(layer => {
       const host = document.createElement('div');
@@ -82,7 +90,15 @@ class LayerPlayer {
     this.status.textContent = '動画を準備しています';
     try {
       // 本番素材の部屋単位先読み。ファイル直開きではブラウザの通常読み込みを使う。
-      if (location.protocol !== 'file:') {
+      if (Object.hasOwn(callbacks, 'resources')) this.sharedResources = callbacks.resources;
+      this.ownsResources = !this.sharedResources;
+      if (this.sharedResources) {
+        for (const path of Object.values(this.room.clips).flatMap(clip =>
+          clip.src ? [clip.src] : clip.sources ? [this.chooseSource(clip)] : [])) {
+          if (!this.sharedResources.has(path)) throw new Error('動画の先読みが完了していません: ' + path);
+          this.resources.set(path, this.sharedResources.get(path));
+        }
+      } else if (location.protocol !== 'file:') {
         const paths = new Set(Object.values(this.room.clips).flatMap(clip =>
           clip.src ? [clip.src] : clip.sources ? [this.chooseSource(clip)] : []));
         const loader = this.loader;
@@ -103,12 +119,12 @@ class LayerPlayer {
       if (Object.values(this.room.clips).some(clip => clip.chromaKey)) {
         for (let i = 0; i < 2; i++) this.keySurfaces.push(new ChromaKeySurface(error => this.fail(error)));
       }
-      const videos = Object.values(this.room.clips).filter(clip =>
+      this.audioVideos = Object.values(this.room.clips).filter(clip =>
         !clip.placeholder && !['image', 'screen'].includes(clip.kind) &&
         this.audioManager.videoSettings(this.room, clip).enabled)
         .map(clip => clip.src ?? this.chooseSource(clip));
-      if (this.sound.paths(videos).length) this.status.textContent = '音声を準備しています';
-      await this.sound.prepare(videos);
+      if (this.sound.paths(this.audioVideos).length) this.status.textContent = '音声を準備しています';
+      await this.prepareSound();
       if (revision !== this.revision) return;
       this.status.textContent = '';
       this.lastTime = performance.now();
@@ -134,15 +150,69 @@ class LayerPlayer {
         this.drawDebug();
         this.frame = requestAnimationFrame(this.tick);
       };
+      if (this.preparing) {
+        const transaction = new AbortController();
+        this.transaction = transaction;
+        const state = this.room.states[this.room.initial];
+        this.preparedChanges = await Promise.all(Object.entries(state.layers ?? {}).map(async ([layer, id]) =>
+          [layer, id === null ? null : await this.makeTrack(layer, id, transaction.signal, false)]));
+        if (revision !== this.revision) return;
+        for (const [layer, track] of this.preparedChanges) if (track?.keyed) this.prepareKeyed(layer, track);
+        this.busy = false;
+        return;
+      }
       this.frame = requestAnimationFrame(this.tick);
       await this.go(this.room.initial);
       if (this.active && this.startCallbacks === callbacks && !this.busy && this.state) callbacks.ready?.();
     } catch (error) {
       if (revision === this.revision) {
         this.loader.abort();
+        this.prepareError = error;
         this.fail(error);
       }
     }
+  }
+
+  async prewarm(id, resources) {
+    await this.start(id, { prewarm: true, resources });
+    if (!this.preparedChanges) throw this.prepareError ?? new Error('映像を準備できません: ' + id);
+    return this;
+  }
+
+  prepareSound() { return this.sound.prepare(this.audioVideos ?? []); }
+
+  activate() {
+    if (!this.preparedChanges) throw new Error('最初の映像の準備が完了していません');
+    const changes = this.preparedChanges;
+    this.preparedChanges = null;
+    this.preparing = false;
+    this.sound.prepared = false;
+    this.root.id = 'layer-scene';
+    this.root.classList.remove('is-preparing');
+    this.root.style.opacity = '';
+    this.root.hidden = false;
+    for (const [, track] of changes) track?.renderer?.draw();
+    for (const [layer, track] of changes) this.showTrack(layer, track);
+    this.transaction = null;
+    this.state = this.room.initial;
+    this.root.dataset.state = this.state;
+    this.busy = false;
+    this.roomAudioStarted = true;
+    this.sound.startRoom();
+    this.sound.enterState(this.room.states[this.state]);
+    this.lastTime = performance.now();
+    this.frame = requestAnimationFrame(this.tick);
+    this.drawTargets();
+    this.drawDebug();
+  }
+
+  deactivate() {
+    this.active = false;
+    this.root.hidden = true;
+    this.root.removeAttribute('id');
+    cancelAnimationFrame(this.frame);
+    for (const track of this.tracks.values()) if (track.node instanceof HTMLVideoElement) track.node.pause();
+    this.sound?.stopScope();
   }
 
   chooseSource(clip) {
@@ -278,7 +348,7 @@ class LayerPlayer {
               if (!keepPlaying) node.pause();
               done();
             });
-          } else done();
+          } else { if (!keepPlaying) node.pause(); done(); }
         } else done();
       };
       signal.addEventListener('abort', aborted, { once: true });
@@ -291,11 +361,12 @@ class LayerPlayer {
   }
 
   async go(name) {
+    if (!this.active || this.preparing) return;
     if (name === '$next') {
       const next = this.room.next;
-      const frame = this.captureFrame();
-      this.stop();
-      this.onNext(next, frame);
+      const revision = this.revision;
+      this.onNext(next);
+      if (this.active && this.revision === revision) this.stop();
       return;
     }
     if (!this.active) return;
@@ -338,7 +409,11 @@ class LayerPlayer {
       this.root.dataset.state = name;
       this.busy = false;
       for (const [id, track] of this.tracks) {
-        if (track.finished && track.clip.nextClip) this.continueTrack(id, track);
+        // 表示の確定前にendedが届いた場合も、自動遷移を取りこぼさない。
+        if (track.finished && !track.clip.loop) {
+          this.boundary(id, track);
+          if (this.busy || !this.active) break;
+        }
       }
       if (!this.roomAudioStarted) {
         this.roomAudioStarted = true;
@@ -354,6 +429,7 @@ class LayerPlayer {
   }
 
   boundary(id, track) {
+    if (!this.active || this.preparing) return;
     if (this.tracks.get(id) !== track) return;
     if (!track.clip.loop) this.playCues(track, track.clip.placeholder ? track.clip.duration : track.node.duration);
     if (this.busy) {
@@ -648,7 +724,7 @@ class LayerPlayer {
     for (const renderer of this.keySurfaces) renderer.dispose();
     this.keySurfaces.length = 0;
     this.layerSurfaces.clear();
-    for (const source of this.resources.values()) URL.revokeObjectURL(source);
+    if (this.ownsResources !== false) for (const source of this.resources.values()) URL.revokeObjectURL(source);
     this.resources.clear();
     this.sound?.stopScope();
     this.sound = null;
@@ -658,6 +734,9 @@ class LayerPlayer {
     this.point = null;
     this.cueLog = null;
     this.startCallbacks = null;
+    this.preparedChanges = null;
+    this.preparing = false;
+    this.prepareError = null;
     this.root.hidden = true;
   }
 }

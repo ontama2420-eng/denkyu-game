@@ -1,16 +1,18 @@
 # 電球くん 開発の引き継ぎ
 
-## 同居人の固定描画とステージ間の保持（最新版）
+## 同居人の固定描画と地続きROOMの接続（最新版）
 
 - ROOM2の同居人の5素材は、左上の背景検査点では全フレームが緑で、グレーの混入は見つからなかった。素材を書き換えず描画・交換経路を修正した。端末での原因や解消をPCの結果だけで断定しない。
 - ChromaKeySurfaceはpreserveDrawingBuffer:trueで画素を保持する。bindはrelease(false)でDOMを外さず動画を交換し、同サイズcanvasの再初期化も避ける。世代番号とvideoの同一性で、古いrVFC/rAFを無効にする。readyState<2では前の画素を保つ。色・輪郭・元動画・解像度は維持。
 - LayerPlayer.layerSurfacesはレイヤーごとに同じ描画面を保つ。動くキー動画はmakeTrackでは非表示の元videoのみ準備し、presentの描画フレームでprepareKeyedして固定面へ渡す。同じcanvasをopacity0にしたり付け外ししながら交換しない。静止前景は従来どおり初回だけ緑抜き→Canvas2D画像として保持する。
 - 固定面にはlayer印を付け、静止前景が借りる一時面の選択から除外する。旧トラックから新トラックへrendererを渡す際は、旧displayを旧nodeへ戻してrenderer参照を切る。retire後のreleaseもrenderer.video===旧nodeを確認し、再利用済みの面を消さない。固定canvasは一時非表示中も同じホストに残し、ROOM退出時にdisposeする。
-- captureFrameは現在の全レイヤーをz順に原寸Canvas2Dへ合成する。go('$next')はstop前にフレームを保存し、onNext(next, frame)へ渡す。1引数だけ受け取る従来コールバックも利用可能。
-- game.jsのenterRoomは渡されたフレーム、またはROOM1の現動画の最終絵を#stage-holdへ表示してから旧ROOMを片付ける。次のレイヤーROOMはstart(id,{ready,error})で初期表示確定を通知し、単一動画ROOMはrevealから通知する。次の描画後2rAFで保持画像を除去。通常の読込・音声準備画面はその下に隠し、初期化中の連打も保持面で受け止める。
-- エラー時は保持画像を外して実エラー・再試行を表示する。最初のSTART、ゲームオーバー、未登録ROOM3の仮終了は削除しない。showPanelとROOM世代番号で古い画像やrAFが次の表示を誤って消さないようにする。音声の停止・解放は従来どおり旧ROOM退出時に実行する。
-- 前の修正の「ROOTの再生コードを変えない」「preserveDrawingBuffer=false」の記述より、この節を優先する。今回はステージ間処理に必要な範囲でgame.jsも変更した。ROOM設定・進行順・同居人の下端判定・本体／ジョウロ判定・素材・音声管理は変更しない。
-- 検証は実キー動画で固定canvas/画素保持・遅い旧callback・遅い旧トラック解放を確認。次ROOMのfetchを意図的に遅らせ、ROOM1→ROOM2→ROOM1.5で前の絵が保持され、中間パネルが露出しないことを確認する。実エラーが保持画像に隠れないことも確認。既存分岐・予約取消・リトライ・ROOM1.5実動画・音声を回帰確認する。
+- 通常のROOM境界ではcaptureFrameを呼ばず、#stage-holdも生成しない。前ROOMの固定絵で待つ方式は廃止。captureFrame自体は汎用ユーティリティとして残す。
+- room-preloader.jsはcontinuousで指定した接続区間のみ、登録済みnextを辿ってファイルを先読みする。現在はroom1・room2・room1.5・room3（3は未登録）。約56MBの圧縮済みBlob URLを共有し、再プレイにも再利用する。各LayerPlayerは共有URLをrevokeしない。未登録ROOMは取得しない。
+- game.jsはSTART前に各ROOMの初期フレームを準備する。LayerPlayer.prewarmは初期トラックをpause・muted・opacity0で保持し、tick・音声・タップは動かさない。待機rootはidを外しis-preparingを付け、ポインターを遮断。visibilitychangeやDも待機プレイヤーを開始しない。
+- STARTタップ内でAudioContextをunlockし、必要な音声の準備後に開始。音声scope.preparedはGameAudio.currentから除外する。activateで初期映像・状態・判定・音声を同じ処理内で有効化。次ROOMは終了イベント内で同期切替し、旧ROOMは即座に非表示・停止、資源破棄のみ2rAF後に行う。遅延破棄はrevisionとactiveでガードする。
+- playerをROOMごとに再利用し、初回START画面とリプレイ時に準備する。ROOM2内のリトライは共有ファイルデータを引き継ぐ。全クリア時は今までどおり仮終了。file直開きは最初のROOMだけ準備し、後続は従来の通常読込を利用する。接続保証の対象はHTTP/HTTPS版。
+- ROOM設定・進行順・判定範囲・素材・同居人固定canvas・通常分岐・ループ・リトライは変更しない。ROOTの映像経路は接続に必要な先頭準備と資源管理のみ変更する。
+- 検証: START時に後続初期トラックがdecoded/paused/muted、音声待機scopeが非アクティブ扱いであること。開始後の新規fetchとcaptureFrameを禁止し、ROOM1/ROOM2のendedイベントで次ROOMがすでに有効なことを確認。旧ROOMの保持画像と中間パネルが存在しないこと、既存分岐とキー描画を回帰確認する。iPad実機の性能はPCの結果だけで断定しない。
 - WebGLの保持属性については https://registry.khronos.org/webgl/specs/latest/1.0/ を参照。保持には実装によって負荷があるため、毎動画で新たな面を増やさず固定面を再利用する。iPadの実機性能は公開版で確認する。
 
 ## ROOM1.5の本番素材（最新版）
@@ -120,3 +122,5 @@ room1は9本。タップ設定のある4本は範囲内のタップで進み、�
 
 ROOM1.5の回帰確認は、入室中と手ふり中の入力無効、範囲外、重なりでジョウロ優先、連打防止、手ふりを何度も繰り返せること、効果音合図の時刻と1回発火、実動画の終了時刻、ROOM2からの接続、ROOM3未登録／登録時の接続、縦向きの座標、デバッグ非表示を含める。ROOM2の分岐・周回待ち・予約取消・リトライとROOM1の即時タップも確認する。
 
+
+- 表示確定中に動画のendedが届いた場合は、goのbusy解除後にfinishedトラックをboundaryへ再通知し、自動遷移の取りこぼしを防ぐ。
