@@ -27,7 +27,7 @@
     },
     clips: {
       enter: video('水くみ', 'enter'),
-      filling: video('くみ中', 'filling', true),
+      filling: video('くみ中', 'filling', true, { src: path + 'filling.mp4?v=filling-update-1' }),
       observe: roommate('観察', 'observe', true),
       hat: video('帽子をかぶれ', 'hat'),
       idle: video('立ち止まる', 'idle', true),
