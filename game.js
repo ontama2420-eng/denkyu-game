@@ -76,15 +76,17 @@
     video.muted = true;
     video.loop = Boolean(nextClip.hit);
     const warmup = warmups.get(video);
-    const primed = warmup?.source === source && video.getAttribute('src') === source && !video.error;
+    const primed = warmup?.ready === true && warmup.source === source &&
+      video.getAttribute('src') === source && video.readyState >= 2 && !video.seeking && !video.error;
     warmup?.cancel();
     // 準備済みフレームをタップ時にseekし直すと、iPadで再デコード待ちになる。
-    if (primed) return;
+    if (primed) return true;
     if (video.getAttribute('src') !== source || video.error) {
       video.src = source;
     } else if (video.currentTime > 0) {
       video.currentTime = 0;
     }
+    return false;
   }
 
   function warmNext(video, nextRoom, nextClip) {
@@ -93,25 +95,39 @@
       let frame, timer, settled = false;
       const warmup = {
         source: video.getAttribute('src'),
+        ready: false,
         cancel() {
           clearTimeout(timer);
           if (frame !== undefined) video.cancelVideoFrameCallback(frame);
           video.removeEventListener('playing', primed);
+          video.removeEventListener('loadeddata', primed);
           video.removeEventListener('error', failed);
           if (warmups.get(video) === warmup) warmups.delete(video);
           if (!settled) { settled = true; resolve(false); }
         },
       };
       function primed() {
-        if (warmups.get(video) !== warmup) return;
+        if (warmups.get(video) !== warmup || settled) return;
+        // src交換前の動画面から遅れて届いたフレーム通知では、新素材をpauseしない。
+        if (video.readyState < 2 || video.seeking || video.currentSrc !== video.src) {
+          if ('requestVideoFrameCallback' in video) frame = video.requestVideoFrameCallback(primed);
+          else video.addEventListener('loadeddata', primed, { once: true });
+          return;
+        }
         video.pause();
+        warmup.ready = true;
         clearTimeout(timer);
         video.removeEventListener('playing', primed);
         video.removeEventListener('error', failed);
         settled = true;
         resolve(true);
       }
-      function failed() { warmup.cancel(); video.pause(); }
+      function failed() {
+        // 先頭フレームの確保後のpauseや、再利用前のplayから届く遅い失敗は無視する。
+        if (settled || warmups.get(video) !== warmup) return;
+        warmup.cancel();
+        video.pause();
+      }
       warmups.set(video, warmup);
       if ('requestVideoFrameCallback' in video) frame = video.requestVideoFrameCallback(primed);
       else video.addEventListener('playing', primed, { once: true });
@@ -140,7 +156,7 @@
       target.setAttribute('aria-label', clip.label);
     }
     const incoming = initialVideo instanceof HTMLVideoElement ? initialVideo : movies.find(video => video !== movie);
-    prepare(incoming, room, clip);
+    const preparedFrame = prepare(incoming, room, clip);
 
     function reveal() {
       if (signal.aborted) return;
@@ -228,7 +244,8 @@
     }
 
     incoming.addEventListener('error', playbackError, { once: true, signal });
-    if (initialVideo instanceof HTMLVideoElement) {
+    if (preparedFrame) {
+      // 先頭フレームは先読み時にデコード済み。再開後のrVFCを待ち直さない。
       reveal();
     } else if ('requestVideoFrameCallback' in incoming) {
       const frame = incoming.requestVideoFrameCallback(reveal);
