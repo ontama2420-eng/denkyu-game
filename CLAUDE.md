@@ -1,5 +1,18 @@
 # 電球くん 開発の引き継ぎ
 
+## 同居人の固定描画とステージ間の保持（最新版）
+
+- ROOM2の同居人の5素材は、左上の背景検査点では全フレームが緑で、グレーの混入は見つからなかった。素材を書き換えず描画・交換経路を修正した。端末での原因や解消をPCの結果だけで断定しない。
+- ChromaKeySurfaceはpreserveDrawingBuffer:trueで画素を保持する。bindはrelease(false)でDOMを外さず動画を交換し、同サイズcanvasの再初期化も避ける。世代番号とvideoの同一性で、古いrVFC/rAFを無効にする。readyState<2では前の画素を保つ。色・輪郭・元動画・解像度は維持。
+- LayerPlayer.layerSurfacesはレイヤーごとに同じ描画面を保つ。動くキー動画はmakeTrackでは非表示の元videoのみ準備し、presentの描画フレームでprepareKeyedして固定面へ渡す。同じcanvasをopacity0にしたり付け外ししながら交換しない。静止前景は従来どおり初回だけ緑抜き→Canvas2D画像として保持する。
+- 固定面にはlayer印を付け、静止前景が借りる一時面の選択から除外する。旧トラックから新トラックへrendererを渡す際は、旧displayを旧nodeへ戻してrenderer参照を切る。retire後のreleaseもrenderer.video===旧nodeを確認し、再利用済みの面を消さない。固定canvasは一時非表示中も同じホストに残し、ROOM退出時にdisposeする。
+- captureFrameは現在の全レイヤーをz順に原寸Canvas2Dへ合成する。go('$next')はstop前にフレームを保存し、onNext(next, frame)へ渡す。1引数だけ受け取る従来コールバックも利用可能。
+- game.jsのenterRoomは渡されたフレーム、またはROOM1の現動画の最終絵を#stage-holdへ表示してから旧ROOMを片付ける。次のレイヤーROOMはstart(id,{ready,error})で初期表示確定を通知し、単一動画ROOMはrevealから通知する。次の描画後2rAFで保持画像を除去。通常の読込・音声準備画面はその下に隠し、初期化中の連打も保持面で受け止める。
+- エラー時は保持画像を外して実エラー・再試行を表示する。最初のSTART、ゲームオーバー、未登録ROOM3の仮終了は削除しない。showPanelとROOM世代番号で古い画像やrAFが次の表示を誤って消さないようにする。音声の停止・解放は従来どおり旧ROOM退出時に実行する。
+- 前の修正の「ROOTの再生コードを変えない」「preserveDrawingBuffer=false」の記述より、この節を優先する。今回はステージ間処理に必要な範囲でgame.jsも変更した。ROOM設定・進行順・同居人の下端判定・本体／ジョウロ判定・素材・音声管理は変更しない。
+- 検証は実キー動画で固定canvas/画素保持・遅い旧callback・遅い旧トラック解放を確認。次ROOMのfetchを意図的に遅らせ、ROOM1→ROOM2→ROOM1.5で前の絵が保持され、中間パネルが露出しないことを確認する。実エラーが保持画像に隠れないことも確認。既存分岐・予約取消・リトライ・ROOM1.5実動画・音声を回帰確認する。
+- WebGLの保持属性については https://registry.khronos.org/webgl/specs/latest/1.0/ を参照。保持には実装によって負荷があるため、毎動画で新たな面を増やさず固定面を再利用する。iPadの実機性能は公開版で確認する。
+
 ## ROOM1.5の本番素材（最新版）
 
 - 制作フォルダー「Room 1+」「1＋」はゲーム内のROOM1.5を指す。idはroom1.5、設定はroom1_5.jsのまま。ROOM1とは共有しない。進行順はROOM1→ROOM2→ROOM1.5→ROOM3を維持。

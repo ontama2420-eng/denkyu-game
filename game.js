@@ -13,13 +13,15 @@
   const warmups = new WeakMap();
   const audioManager = new GameAudioManager();
   window.gameAudio = audioManager;
-  const layered = new LayerPlayer(stage, id => {
-    if (Object.hasOwn(ROOMS, id)) enterRoom(id);
+  const layered = new LayerPlayer(stage, (id, frame) => {
+    if (Object.hasOwn(ROOMS, id)) enterRoom(id, frame);
     else showPanel('おしまい', 'つづきは制作中です', 'もう一度遊ぶ', () => enterRoom('room1'));
   }, audioManager);
   let sound;
   let soundTrack;
   let roomRevision = 0;
+  let hold = null;
+  let holdFrames = [];
   let room;
   let index = 0;
   let clip;
@@ -30,6 +32,7 @@
   let point = '';
 
   function showPanel(title, detail, label, onClick) {
+    clearHold();
     heading.textContent = title;
     message.textContent = detail;
     message.hidden = !detail;
@@ -39,6 +42,39 @@
       onClick(event);
     };
     panel.hidden = false;
+  }
+
+  function clearHold() {
+    for (const frame of holdFrames) cancelAnimationFrame(frame);
+    holdFrames = [];
+    hold?.remove();
+    hold = null;
+  }
+
+  function keepFrame(frame) {
+    if (!frame && layered.active) frame = layered.captureFrame();
+    if (!frame && movie?.readyState >= 2) {
+      frame = document.createElement('canvas');
+      frame.width = REFERENCE.width;
+      frame.height = REFERENCE.height;
+      frame.getContext('2d').drawImage(movie, 0, 0, frame.width, frame.height);
+    }
+    if (!frame) return;
+    clearHold();
+    hold = frame;
+    hold.id = 'stage-hold';
+    hold.setAttribute('aria-hidden', 'true');
+    stage.append(hold);
+  }
+
+  function revealRoom(revision) {
+    if (!hold) return;
+    const image = hold;
+    holdFrames.push(requestAnimationFrame(() => {
+      holdFrames.push(requestAnimationFrame(() => {
+        if (roomRevision === revision && hold === image) clearHold();
+      }));
+    }));
   }
 
   function updateDebug() {
@@ -167,6 +203,7 @@
       overlay.hidden = false;
       target.hidden = !clip.hit;
       updateDebug();
+      revealRoom(roomRevision);
 
       const following = room.clips[index + 1];
       const standby = movies.find(video => video !== movie);
@@ -205,8 +242,9 @@
     incoming.play().catch(playbackError);
   }
 
-  function enterRoom(id) {
+  function enterRoom(id, frame) {
     const revision = ++roomRevision;
+    keepFrame(frame);
     layered.stop();
     sound?.stopScope();
     sound = null;
@@ -232,7 +270,10 @@
         video.load();
       }
       movie = null;
-      layered.start(id);
+      layered.start(id, {
+        ready: () => revealRoom(revision),
+        error: () => { if (roomRevision === revision) clearHold(); },
+      });
     } else {
       sound = audioManager.createScope(room, path => bufferedClips.get(path) ?? path);
       const scope = sound;

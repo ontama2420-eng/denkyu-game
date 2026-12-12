@@ -12,6 +12,7 @@ class LayerPlayer {
     this.retired = new Map();
     this.resources = new Map();
     this.keySurfaces = [];
+    this.layerSurfaces = new Map();
     this.layerJobs = new Map();
     this.pending = null;
     this.revision = 0;
@@ -38,8 +39,9 @@ class LayerPlayer {
     document.addEventListener('keydown', this.keyHandler);
   }
 
-  async start(id) {
+  async start(id, callbacks = {}) {
     this.stop();
+    this.startCallbacks = callbacks;
     this.active = true;
     this.id = id;
     this.room = ROOMS[id];
@@ -134,6 +136,7 @@ class LayerPlayer {
       };
       this.frame = requestAnimationFrame(this.tick);
       await this.go(this.room.initial);
+      if (this.active && this.startCallbacks === callbacks && !this.busy && this.state) callbacks.ready?.();
     } catch (error) {
       if (revision === this.revision) {
         this.loader.abort();
@@ -208,7 +211,7 @@ class LayerPlayer {
       }
       node.src = this.resources.get(path) ?? path;
     }
-    const track = { clipId, clip, node, display: node, time: 0, finished: false, playedCues: new Set() };
+    const track = { layer, clipId, clip, node, display: node, time: 0, finished: false, playedCues: new Set() };
     node.dataset.kind = clip.kind ?? 'video';
     node.dataset.clip = clipId;
     node.style.zIndex = this.room.layers.find(item => item.id === layer).z;
@@ -219,8 +222,11 @@ class LayerPlayer {
     if (!clip.placeholder && clip.kind !== 'screen') await this.firstFrame(node, signal, keepPlaying && !clip.still);
     if (clip.still && node instanceof HTMLVideoElement) node.pause();
     if (signal.aborted) throw new DOMException('切り替えを中止', 'AbortError');
-    if (clip.chromaKey) {
-      let renderer = this.keySurfaces.find(surface => !surface.inUse);
+    if (clip.chromaKey && !clip.still) {
+      // 準備中は元動画だけを隠して再生し、表示確定時にレイヤー共通の描画面へ渡す。
+      track.keyed = true;
+    } else if (clip.chromaKey) {
+      let renderer = this.keySurfaces.find(surface => !surface.inUse && !surface.layer);
       if (!renderer) {
         renderer = new ChromaKeySurface(error => this.fail(error));
         this.keySurfaces.push(renderer);
@@ -287,8 +293,9 @@ class LayerPlayer {
   async go(name) {
     if (name === '$next') {
       const next = this.room.next;
+      const frame = this.captureFrame();
       this.stop();
-      this.onNext(next);
+      this.onNext(next, frame);
       return;
     }
     if (!this.active) return;
@@ -383,6 +390,32 @@ class LayerPlayer {
     }
   }
 
+  prepareKeyed(layer, track) {
+    let renderer = this.layerSurfaces.get(layer);
+    if (!renderer) {
+      renderer = this.keySurfaces.find(surface => !surface.inUse && !surface.layer);
+      if (!renderer) {
+        renderer = new ChromaKeySurface(error => this.fail(error));
+        this.keySurfaces.push(renderer);
+      }
+      renderer.layer = layer;
+      this.layerSurfaces.set(layer, renderer);
+    }
+    const previous = this.tracks.get(layer);
+    if (previous?.renderer === renderer) {
+      // 旧トラックを片付けても、新トラックが使う同じcanvasを隠したり消したりしない。
+      previous.renderer = null;
+      previous.display = previous.node;
+    }
+    renderer.bind(track.node, track.clip.chromaKey);
+    track.renderer = renderer;
+    track.display = renderer.canvas;
+    track.display.style.zIndex = this.room.layers.find(item => item.id === layer).z;
+    track.display.dataset.clip = track.clipId;
+    const host = this.hosts.get(layer);
+    if (track.display.parentNode !== host) host.append(track.display);
+  }
+
   playTrack(layer, track) {
     track.node.play().catch(error => {
       // 交換・退出で取り下げた動画の遅いplay失敗から、現在の画面をエラー表示にしない。
@@ -405,6 +438,7 @@ class LayerPlayer {
         try {
           // 非表示で準備したWebGLバッファも、表示を交換する描画フレームで再描画する。
           for (const track of this.tracks.values()) track.renderer?.draw();
+          for (const [layer, track] of changes) if (track?.keyed) this.prepareKeyed(layer, track);
           for (const [, track] of changes) track?.renderer?.draw();
           for (const [layer, track] of changes) this.showTrack(layer, track);
           resolve();
@@ -541,6 +575,7 @@ class LayerPlayer {
 
   fail(error) {
     if (!this.active) return;
+    this.startCallbacks?.error?.();
     this.busy = true;
     this.drawTargets();
     this.status.replaceChildren();
@@ -562,14 +597,40 @@ class LayerPlayer {
     }
     this.sound?.stopClip(track);
     this.sound?.detachVideo(track.node);
-    track.renderer?.release();
+    const persistent = track.renderer && this.layerSurfaces.get(track.layer) === track.renderer;
+    if (track.renderer && (!persistent || track.renderer.video === track.node)) track.renderer.release(!persistent);
     if (track.node instanceof HTMLVideoElement) {
       track.node.pause();
       track.node.removeAttribute('src');
       track.node.load();
     }
     track.node.remove();
-    if (track.display !== track.node) track.display.remove();
+    if (track.display !== track.node && !persistent) track.display.remove();
+  }
+
+  captureFrame() {
+    const canvas = document.createElement('canvas');
+    canvas.width = REFERENCE.width;
+    canvas.height = REFERENCE.height;
+    const context = canvas.getContext('2d');
+    if (!context) return null;
+    context.fillStyle = '#000';
+    context.fillRect(0, 0, canvas.width, canvas.height);
+    for (const layer of [...this.room.layers].sort((a, b) => a.z - b.z)) {
+      const track = this.tracks.get(layer.id);
+      if (!track) continue;
+      const display = track.display;
+      if (display instanceof HTMLCanvasElement || display instanceof HTMLImageElement ||
+          (display instanceof HTMLVideoElement && display.readyState >= 2)) {
+        context.drawImage(display, 0, 0, canvas.width, canvas.height);
+      } else if (track.clip.placeholder) {
+        for (const part of [track.clip.placeholder, ...(track.clip.placeholder.parts ?? [])]) {
+          context.fillStyle = part.color;
+          context.fillRect(...part.rect);
+        }
+      }
+    }
+    return canvas;
   }
 
   stop() {
@@ -586,6 +647,7 @@ class LayerPlayer {
     for (const track of this.retired.keys()) this.releaseTrack(track);
     for (const renderer of this.keySurfaces) renderer.dispose();
     this.keySurfaces.length = 0;
+    this.layerSurfaces.clear();
     for (const source of this.resources.values()) URL.revokeObjectURL(source);
     this.resources.clear();
     this.sound?.stopScope();
@@ -595,6 +657,7 @@ class LayerPlayer {
     this.destination = null;
     this.point = null;
     this.cueLog = null;
+    this.startCallbacks = null;
     this.root.hidden = true;
   }
 }

@@ -5,7 +5,7 @@ class ChromaKeySurface {
     this.canvas.className = 'scene-media keyed-video';
     this.gl = this.canvas.getContext('webgl', {
       alpha: true, premultipliedAlpha: true, antialias: false, depth: false,
-      stencil: false, preserveDrawingBuffer: false,
+      stencil: false, preserveDrawingBuffer: true,
     });
     if (!this.gl) throw new Error('この端末ではクロマキー用のWebGLを利用できません');
     this.onError = onError;
@@ -81,10 +81,11 @@ class ChromaKeySurface {
   }
 
   bind(video, config) {
-    this.release();
+    this.release(false);
     this.inUse = true;
     this.video = video;
     this.config = config;
+    const generation = this.generation;
     const gl = this.gl;
     if (Math.max(video.videoWidth, video.videoHeight) > gl.getParameter(gl.MAX_TEXTURE_SIZE)) {
       throw new Error('この端末で扱える動画サイズを超えています');
@@ -95,7 +96,7 @@ class ChromaKeySurface {
     gl.viewport(0, 0, this.canvas.width, this.canvas.height);
     this.draw();
     const update = () => {
-      if (!this.inUse) return;
+      if (!this.inUse || this.video !== video || this.generation !== generation) return;
       try {
         if (video.readyState >= 2 && this.lastTime !== video.currentTime) this.draw();
       } catch (error) {
@@ -113,6 +114,7 @@ class ChromaKeySurface {
   draw() {
     const gl = this.gl;
     if (gl.isContextLost()) throw new Error('クロマキーの描画が中断されました');
+    if (!this.video || this.video.readyState < 2) return;
     const config = this.config;
     const hex = config.color ?? '#00FF00';
     if (!/^#[0-9a-f]{6}$/i.test(hex)) throw new Error('クロマキーの色は#RRGGBBで指定してください');
@@ -129,7 +131,8 @@ class ChromaKeySurface {
     this.lastTime = this.video.currentTime;
   }
 
-  release() {
+  release(remove = true) {
+    this.generation = (this.generation ?? 0) + 1;
     this.inUse = false;
     if (this.video && this.callback !== undefined) {
       if ('cancelVideoFrameCallback' in this.video) this.video.cancelVideoFrameCallback(this.callback);
@@ -138,7 +141,7 @@ class ChromaKeySurface {
     this.callback = undefined;
     this.video = null;
     this.lastTime = null;
-    this.canvas.remove();
+    if (remove) this.canvas.remove();
   }
 
   dispose() {
