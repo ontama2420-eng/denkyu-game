@@ -16,9 +16,9 @@
     audio: { bgm: null, ambience: [], sounds: {} },
     layers: [
       { id: 'background', z: 0 },
-      { id: 'bulb', z: 10 },
+      { id: 'bulb', z: 10, displaySurface: 'room2-base' },
       { id: 'roommate', z: 20 },
-      { id: 'combined', z: 30 },
+      { id: 'combined', z: 30, displaySurface: 'room2-base' },
       { id: 'foreground', z: 40 },
     ],
     targets: {

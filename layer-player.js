@@ -292,9 +292,11 @@ class LayerPlayer {
     if (!clip.placeholder && clip.kind !== 'screen') await this.firstFrame(node, signal, keepPlaying && !clip.still);
     if (clip.still && node instanceof HTMLVideoElement) node.pause();
     if (signal.aborted) throw new DOMException('切り替えを中止', 'AbortError');
-    if (clip.chromaKey && !clip.still) {
+    const surfaceGroup = this.room.layers.find(item => item.id === layer).displaySurface;
+    if ((clip.chromaKey || surfaceGroup) && !clip.still && node instanceof HTMLVideoElement) {
       // 準備中は元動画だけを隠して再生し、表示確定時にレイヤー共通の描画面へ渡す。
       track.keyed = true;
+      if (surfaceGroup) track.surfaceGroup = surfaceGroup;
     } else if (clip.chromaKey) {
       let renderer = this.keySurfaces.find(surface => !surface.inUse && !surface.layer);
       if (!renderer) {
@@ -467,28 +469,30 @@ class LayerPlayer {
   }
 
   prepareKeyed(layer, track) {
-    let renderer = this.layerSurfaces.get(layer);
+    const surfaceId = track.surfaceGroup ?? layer;
+    let renderer = this.layerSurfaces.get(surfaceId);
     if (!renderer) {
       renderer = this.keySurfaces.find(surface => !surface.inUse && !surface.layer);
       if (!renderer) {
         renderer = new ChromaKeySurface(error => this.fail(error));
         this.keySurfaces.push(renderer);
       }
-      renderer.layer = layer;
-      this.layerSurfaces.set(layer, renderer);
+      renderer.layer = surfaceId;
+      this.layerSurfaces.set(surfaceId, renderer);
     }
-    const previous = this.tracks.get(layer);
-    if (previous?.renderer === renderer) {
-      // 旧トラックを片付けても、新トラックが使う同じcanvasを隠したり消したりしない。
+    for (const previous of this.tracks.values()) {
+      if (previous.renderer !== renderer) continue;
+      // 同じ面を別の論理レイヤーへ引き継ぐ場合も、旧動画の片付けから保護する。
       previous.renderer = null;
       previous.display = previous.node;
     }
-    renderer.bind(track.node, track.clip.chromaKey);
+    renderer.bind(track.node, track.clip.chromaKey ?? { enabled: false });
     track.renderer = renderer;
     track.display = renderer.canvas;
     track.display.style.zIndex = this.room.layers.find(item => item.id === layer).z;
     track.display.dataset.clip = track.clipId;
-    const host = this.hosts.get(layer);
+    const host = track.surfaceGroup ? this.root : this.hosts.get(layer);
+    if (track.surfaceGroup) track.display.dataset.surface = track.surfaceGroup;
     if (track.display.parentNode !== host) host.append(track.display);
   }
 
@@ -673,7 +677,7 @@ class LayerPlayer {
     }
     this.sound?.stopClip(track);
     this.sound?.detachVideo(track.node);
-    const persistent = track.renderer && this.layerSurfaces.get(track.layer) === track.renderer;
+    const persistent = track.renderer && this.layerSurfaces.get(track.surfaceGroup ?? track.layer) === track.renderer;
     if (track.renderer && (!persistent || track.renderer.video === track.node)) track.renderer.release(!persistent);
     if (track.node instanceof HTMLVideoElement) {
       track.node.pause();
