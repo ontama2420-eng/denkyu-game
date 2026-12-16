@@ -154,6 +154,8 @@
       target.style.top = `${y / REFERENCE.height * 100}%`;
       target.style.width = `${width / REFERENCE.width * 100}%`;
       target.style.height = `${height / REFERENCE.height * 100}%`;
+      target.style.clipPath = clip.hitShape === 'ellipse' ? 'ellipse(50% 50% at 50% 50%)' : '';
+      target.style.borderRadius = clip.hitShape === 'ellipse' ? '50%' : '';
       target.setAttribute('aria-label', clip.label);
     }
     const incoming = initialVideo instanceof HTMLVideoElement ? initialVideo : movies.find(video => video !== movie);

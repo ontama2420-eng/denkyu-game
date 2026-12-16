@@ -17,7 +17,7 @@ const ROOMS = {
       { id: 'tokei_stop', file: 'tokeiwotomeru.mp4' },
       { id: 'ooguri', file: 'daikuri.mp4', label: 'ジョウロ', hit: [1610, 510, 190, 250] },
       { id: 'aruku', file: 'aruku.mp4' },
-      { id: 'tomaru', file: 'tomaru.mp4', label: 'ドア', hit: [800, 485, 190, 515] },
+      { id: 'tomaru', file: 'tomaru.mp4', label: '電球君が照らしている白い範囲', hit: [790, 440, 610, 620], hitShape: 'ellipse' },
       { id: 'sotohe', file: 'sotohe.mp4' },
     ],
   },
