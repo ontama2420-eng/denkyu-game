@@ -1,0 +1,44 @@
+/* 仮素材だけに適用する。本番の動画・既存ROOMの見た目は変更しない。 */
+.room4-scene .room4-placeholder{padding:0;overflow:visible;border-radius:0!important;transform-origin:50% 15%;}
+.room4-placeholder i{display:block;position:absolute;pointer-events:none;}
+.room4-placeholder .placeholder-label{z-index:5;top:30%;position:absolute;width:100%;font-size:clamp(.5rem,1.3vmin,.9rem);color:#fff4d4;text-shadow:0 1px 3px #000;}
+.room4-placeholder[data-art=background]{background:#17151d!important;}
+.room4-window{left:2%;top:28%;width:17%;height:30%;border:8px solid #716250;background:#58617b;box-sizing:border-box;}
+.room4-floor{left:0;bottom:0;width:100%;height:16%;background:#30291f;border-top:3px solid #64523c;}
+.room4-light{inset:12% -5% 0;background:#e9d8a3;clip-path:polygon(43% 0,58% 3%,74% 30%,100% 85%,88% 100%,17% 96%,0 83%,28% 28%);opacity:.25;}
+.room4-cord{left:49%;top:-28%;height:35%;width:2%;background:#918478;}
+.room4-star{left:25%;top:0;width:50%;height:20%;background:var(--star-color);clip-path:polygon(50% 0,62% 34%,99% 36%,70% 59%,80% 97%,50% 76%,19% 97%,28% 59%,0 36%,38% 34%);}
+.room4-placeholder[data-art=star][data-mode=off] .room4-star{background:#726351;opacity:.55;}
+.room4-placeholder[data-art=star][data-mode=off] .room4-light{display:none;}
+.room4-placeholder[data-star='4'][data-mode=off] .room4-star{opacity:.17;}
+.room4-scene[data-star3-lit=true] .room4-placeholder[data-star='4'][data-mode=off] .room4-star{opacity:.6;}
+.room4-placeholder[data-mode=flicker] .room4-light,.room4-placeholder[data-mode=pulled] .room4-light{animation:room4-flicker var(--room4-duration,1.6s) steps(1,end) infinite;}
+.room4-placeholder[data-mode=weak] .room4-light{opacity:.08;}
+.room4-placeholder[data-mode=weak] .room4-star{filter:brightness(.65);}
+.room4-placeholder[data-mode=lighting] .room4-light{animation:room4-light-on var(--room4-duration,1.4s) steps(1,end) both;}
+.room4-placeholder[data-mode=shake],.room4-placeholder[data-mode=shakePulled]{animation:room4-shake var(--room4-duration,1.2s) linear both;}
+.room4-head{left:30%;top:10%;width:40%;height:28%;border-radius:50%;background:#ffe6a0;border:3px solid #b99a61;box-sizing:border-box;}
+.room4-body{left:38%;top:40%;width:26%;height:42%;background:#baa38a;clip-path:polygon(10% 0,90% 0,100% 100%,60% 100%,50% 65%,40% 100%,0 100%);}
+.room4-arm{left:63%;top:42%;width:33%;height:9%;background:#d1ba98;transform:rotate(25deg);transform-origin:0 50%;}
+.room4-mouse{left:0;bottom:0;width:100%;height:26%;background:#9992a7;border-radius:48% 48% 35% 35%;}
+.room4-mouse::before{content:'';position:absolute;left:18%;top:-25%;width:25%;height:60%;border-radius:50%;background:#c4a7b2;}
+.room4-mouse::after{content:'';position:absolute;right:-45%;bottom:10%;width:55%;height:10%;background:#9992a7;transform:rotate(-20deg);transform-origin:left;}
+.room4-placeholder[data-art=bulb] .room4-mouse{display:none;}
+.room4-placeholder[data-mode=enter] .room4-mouse,.room4-placeholder[data-mode=leave] .room4-mouse{display:block;}
+.room4-placeholder[data-mode=enter] .room4-mouse{animation:room4-mouse-enter var(--room4-duration,3s) linear both;}
+.room4-placeholder[data-mode=enter] .room4-body,.room4-placeholder[data-mode=enter] .room4-head,.room4-placeholder[data-mode=enter] .room4-arm{animation:room4-arrive var(--room4-duration,3s) linear both;}
+.room4-placeholder[data-mode=leave]{animation:room4-leave var(--room4-duration,3s) linear both;}
+.room4-placeholder[data-mode=wave] .room4-arm{animation:room4-wave .3s ease-in-out infinite alternate;}
+.room4-placeholder[data-mode=collect] .room4-body,.room4-placeholder[data-mode=collect] .room4-head{animation:room4-pick var(--room4-duration,2.4s) ease-in-out both;}
+.room4-marble{inset:0;background:#a6d1dd;clip-path:polygon(30% 0,75% 5%,100% 40%,88% 80%,50% 100%,10% 80%,0 35%);border:4px solid #d6edf3;box-sizing:border-box;}
+.room4-marble::after{content:'';position:absolute;left:24%;top:18%;width:22%;height:25%;background:#effbff;}
+.room4-scene.is-preparing *,.room4-paused *{animation-play-state:paused!important;}
+.room4-scene .scene-debug{max-height:45%;overflow:hidden;font-size:clamp(.55rem,1.3vmin,.8rem);}
+@keyframes room4-flicker{0%,60%{opacity:.25}20%,80%{opacity:.19}40%{opacity:.28}}
+@keyframes room4-light-on{0%{opacity:0}20%{opacity:.1}40%{opacity:.03}60%,100%{opacity:.25}}
+@keyframes room4-shake{0%,100%{transform:rotate(0)}20%{transform:rotate(7deg)}45%{transform:rotate(-6deg)}70%{transform:rotate(3deg)}}
+@keyframes room4-wave{from{transform:rotate(-65deg)}to{transform:rotate(-110deg)}}
+@keyframes room4-mouse-enter{0%{transform:translateX(550%)}50%{transform:translateX(0)}65%{transform:translateX(0)}100%{transform:translateX(-400%)}}
+@keyframes room4-arrive{0%{translate:550% 0}50%,100%{translate:0 0}}
+@keyframes room4-leave{0%,25%{transform:translateX(0)}100%{transform:translateX(-500%)}}
+@keyframes room4-pick{0%,100%{transform:translateX(0) rotate(0)}50%{transform:translateX(170%) rotate(30deg)}}
