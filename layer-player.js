@@ -91,12 +91,14 @@ class LayerPlayer {
     try {
       // 本番素材の部屋単位先読み。ファイル直開きではブラウザの通常読み込みを使う。
       if (Object.hasOwn(callbacks, 'resources')) this.sharedResources = callbacks.resources;
+      if (Object.hasOwn(callbacks, 'resourceLoader')) this.resourceLoader = callbacks.resourceLoader;
       this.ownsResources = !this.sharedResources;
       if (this.sharedResources) {
         for (const path of Object.values(this.room.clips).flatMap(clip =>
           clip.src ? [clip.src] : clip.sources ? [this.chooseSource(clip)] : [])) {
-          if (!this.sharedResources.has(path)) throw new Error('動画の先読みが完了していません: ' + path);
-          this.resources.set(path, this.sharedResources.get(path));
+          if (!this.sharedResources.has(path)) {
+            if (!this.resourceLoader) throw new Error('動画の先読みが完了していません: ' + path);
+          } else this.resources.set(path, this.sharedResources.get(path));
         }
       } else if (location.protocol !== 'file:') {
         const paths = new Set(Object.values(this.room.clips).flatMap(clip =>
@@ -122,7 +124,8 @@ class LayerPlayer {
       this.audioVideos = Object.values(this.room.clips).filter(clip =>
         !clip.placeholder && !['image', 'screen'].includes(clip.kind) &&
         this.audioManager.videoSettings(this.room, clip).enabled)
-        .map(clip => clip.src ?? this.chooseSource(clip));
+        .map(clip => clip.src ?? this.chooseSource(clip))
+        .filter(path => !this.resourceLoader || this.resources.get(path));
       if (this.sound.paths(this.audioVideos).length) this.status.textContent = '音声を準備しています';
       await this.prepareSound();
       if (revision !== this.revision) return;
@@ -154,9 +157,10 @@ class LayerPlayer {
         const transaction = new AbortController();
         this.transaction = transaction;
         const state = this.room.states[this.room.initial];
-        this.preparedChanges = await Promise.all(Object.entries(state.layers ?? {}).map(async ([layer, id]) =>
+        const preparedChanges = await Promise.all(Object.entries(state.layers ?? {}).map(async ([layer, id]) =>
           [layer, id === null ? null : await this.makeTrack(layer, id, transaction.signal, false)]));
         if (revision !== this.revision) return;
+        this.preparedChanges = preparedChanges;
         for (const [layer, track] of this.preparedChanges) if (track?.keyed) this.prepareKeyed(layer, track);
         this.busy = false;
         return;
@@ -222,9 +226,16 @@ class LayerPlayer {
     return source.src;
   }
 
+  async ensureClip(clip, signal) {
+    if (!this.resourceLoader || clip.placeholder || !(clip.src || clip.sources)) return;
+    const path = clip.src ?? this.chooseSource(clip);
+    if (!this.resources.has(path)) this.resources.set(path, await this.resourceLoader.get(path, { optional: !!clip.fallback, signal }));
+  }
+
   async makeTrack(layer, clipId, signal, keepPlaying, clipOverride) {
     const clip = clipOverride ?? this.room.clips[clipId];
     if (!clip) throw new Error('未登録の動画 ' + clipId);
+    if (this.resourceLoader) await this.ensureClip(clip, signal);
     if (clip.placeholder && clip.kind !== 'image' && !(clip.duration > 0)) {
       throw new Error('仮動画のdurationは0より大きい秒数にしてください ' + clipId);
     }
@@ -285,6 +296,7 @@ class LayerPlayer {
     node.dataset.kind = clip.kind ?? 'video';
     node.dataset.clip = clipId;
     node.style.zIndex = this.room.layers.find(item => item.id === layer).z;
+    if (clip.placement && !clip.placeholder) MediaPlacement.apply(node, clip.placement, Number(node.style.zIndex));
     node.style.opacity = '0';
     // 将来の合成は、このトラック用ラッパー／描画アダプターを拡張する。
     this.hosts.get(layer).append(node);
@@ -322,6 +334,7 @@ class LayerPlayer {
         track.renderer = renderer;
         track.display = renderer.canvas;
       }
+      if (clip.placement) MediaPlacement.apply(track.display, clip.placement, Number(node.style.zIndex));
       track.display.dataset.clip = clipId;
       track.display.style.zIndex = node.style.zIndex;
       track.display.style.opacity = '0';
@@ -457,6 +470,7 @@ class LayerPlayer {
   }
 
   showTrack(layer, track) {
+    this.hosts.get(layer).style.zIndex = track?.clip.placement?.z ?? this.room.layers.find(item => item.id === layer).z;
     const previous = this.tracks.get(layer);
     if (previous) this.retireTrack(previous);
     this.tracks.delete(layer);
@@ -494,6 +508,8 @@ class LayerPlayer {
     track.display = renderer.canvas;
     track.display.style.zIndex = this.room.layers.find(item => item.id === layer).z;
     track.display.dataset.clip = track.clipId;
+    if (track.clip.placement || renderer.hadPlacement) MediaPlacement.apply(track.display, track.clip.placement, Number(track.display.style.zIndex));
+    renderer.hadPlacement = !!track.clip.placement;
     const host = track.surfaceGroup ? this.root : this.hosts.get(layer);
     if (track.surfaceGroup) track.display.dataset.surface = track.surfaceGroup;
     if (track.display.parentNode !== host) host.append(track.display);
@@ -606,7 +622,8 @@ class LayerPlayer {
       if (!this.canTap(route)) continue;
       if (this.busy && (route.afterLoop || this.destination === route.to)) continue;
       const config = this.room.targets[id];
-      const [x, y, width, height] = config.rect;
+      if (config.followLayer && !this.tracks.has(config.followLayer)) continue;
+      const [x, y, width, height] = config.followLayer ? MediaPlacement.targetRect(config, this.tracks) : config.rect;
       const button = document.createElement('button');
       button.className = 'scene-target';
       button.dataset.target = id;
@@ -635,7 +652,7 @@ class LayerPlayer {
         (key ? ` / キー ${key.color} 範囲 ${key.similarity} 輪郭 ${key.smoothness} 緑縁 ${key.spill}` : '');
     });
     const targets = Object.keys(this.room.states[this.state]?.taps ?? {}).map(id =>
-      `${id} 判定 [${this.room.targets[id].rect.join(', ')}]`);
+      `${id} 判定 [${(this.room.targets[id].followLayer ? MediaPlacement.targetRect(this.room.targets[id], this.tracks) : this.room.targets[id].rect).join(', ')}]`);
     this.debugOutput.textContent = [
       `${this.id} / ${this.state ?? '準備中'}`,
       this.busy ? '切り替え準備中' : this.pending ? `切り替え予約 ${this.pending.layer} → ${this.pending.to}` : '予約なし',

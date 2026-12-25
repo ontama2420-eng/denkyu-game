@@ -14,6 +14,9 @@
   const audioManager = new GameAudioManager();
   window.gameAudio = audioManager;
   const preloader = new RoomPreloader();
+  const stageMedia = new StageMediaCache(preloader.resources);
+  const loadingScreen = new LoadingTransition(stage);
+  let currentRoomId;
   const room1Surface = new Room1Surface(stage);
   const players = new Map();
   const initialMovies = new Map();
@@ -25,10 +28,14 @@
   function playerFor(id) {
     const Player = ROOMS[id].controller === 'adventure' ? AdventurePlayer : LayerPlayer;
     if (!players.has(id)) players.set(id, new Player(stage, next => {
-      if (Object.hasOwn(ROOMS, next)) enterRoom(next);
-      else finishRun(next);
+      changeRoom(id, next);
     }, audioManager));
-    return players.get(id);
+    const player = players.get(id);
+    if (!(player instanceof AdventurePlayer)) {
+      document.addEventListener('visibilitychange', player.visibilityHandler);
+      document.addEventListener('keydown', player.keyHandler);
+    }
+    return player;
   }
   let room;
   let index = 0;
@@ -274,7 +281,72 @@
     incoming.play().catch(playbackError);
   }
 
+  function changeRoom(from, next) {
+    if (!loadingScreen.handles(from, next)) {
+      if (Object.hasOwn(ROOMS, next)) enterRoom(next); else finishRun(next);
+      return;
+    }
+    loadingScreen.run({
+      stopPrevious: () => stopForLoad(next),
+      prepare: signal => Object.hasOwn(ROOMS, next) ? prepareStage(next, signal) : Promise.resolve(),
+      enter: () => Object.hasOwn(ROOMS, next) ? enterRoom(next) : finishRun(next),
+      onCancel: () => { showPanel('電球くん', '', 'START', () => startRun('room1')); prepareStart('room1'); },
+    });
+  }
+
+  function stopForLoad(next) {
+    finishPresentation();
+    transition?.abort();
+    ready = false; clip = null; overlay.hidden = true; coordinates.hidden = true; panel.hidden = true;
+    for (const player of players.values()) {
+      player.deactivate(); player.stop();
+      document.removeEventListener('visibilitychange', player.visibilityHandler);
+      document.removeEventListener('keydown', player.keyHandler);
+      player.root.onclick = null; player.root.onpointerdown = null; player.tapLayer?.replaceChildren();
+    }
+    layered = null; sound?.stopScope(); sound = null; soundTrack = null;
+    for (const entry of initialMovies.values()) entry.sound.stopScope();
+    initialMovies.clear();
+    for (const video of movies) { warmups.get(video)?.cancel(); video.pause(); video.classList.remove('is-visible', 'is-retiring'); video.removeAttribute('src'); video.load(); }
+    movie = null; room1Surface.dispose(); music.pause(); music.removeAttribute('src'); music.load();
+    const keep = new Set(Object.hasOwn(ROOMS, next) ? stageMedia.initialPaths(ROOMS[next]) : []);
+    stageMedia.releaseExcept(keep);
+    for (const path of bufferedClips.keys()) if (!keep.has(path)) bufferedClips.delete(path);
+  }
+
+  async function prepareStage(id, signal = new AbortController().signal) {
+    const config = ROOMS[id];
+    await stageMedia.prepareInitial(config, signal);
+    if (config.engine === 'layers') {
+      const player = playerFor(id), token = (player.preparationToken ?? 0) + 1;
+      player.preparationToken = token;
+      const aborted = () => { if (player.preparationToken === token) player.stop(); };
+      signal.addEventListener('abort', aborted, { once: true });
+      try {
+        if (signal.aborted) throw new DOMException('中止しました', 'AbortError');
+        await player.start(id, { prewarm: true, resources: stageMedia.resources, resourceLoader: stageMedia });
+        if (player.preparationToken !== token) throw new DOMException('中止しました', 'AbortError');
+        if (!player.preparedChanges) throw player.prepareError ?? new Error('最初の映像を準備できません');
+        await player.prepareSound();
+      } catch (error) { if (player.preparationToken === token) player.stop(); throw error; }
+      finally { signal.removeEventListener('abort', aborted); }
+    } else {
+      const path = config.directory + config.clips[0].file, video = movies[0], token = (video.preparationToken ?? 0) + 1;
+      video.preparationToken = token;
+      bufferedClips.set(path, stageMedia.resources.get(path));
+      const scope = audioManager.createScope(config, path => bufferedClips.get(path) ?? path); scope.prepared = true;
+      const audioVideos = audioManager.videoSettings(config, config.clips[0]).enabled ? [path] : [];
+      initialMovies.set(id, { video, sound: scope, audioVideos });
+      const aborted = () => { if (video.preparationToken === token) { warmups.get(video)?.cancel(); video.pause(); } scope.stopScope(); };
+      signal.addEventListener('abort', aborted, { once: true });
+      try { if (!await warmNext(video, config, config.clips[0])) throw new Error('最初の動画を準備できません'); await scope.prepare(audioVideos); }
+      catch (error) { aborted(); if (initialMovies.get(id)?.sound === scope) initialMovies.delete(id); throw error; }
+      finally { signal.removeEventListener('abort', aborted); }
+    }
+  }
+
   function enterRoom(id) {
+    currentRoomId = id;
     finishPresentation();
     const previous = layered;
     previous?.deactivate();
@@ -347,7 +419,7 @@
       video.classList.remove('is-visible');
     }
     movie = null;
-    const detail = nextRoomId === 'room4' ? 'ROOM4に到達しました。つづきは制作中です' : 'つづきは制作中です';
+    const detail = /^room[4-7]$/.test(nextRoomId) ? nextRoomId.toUpperCase() + 'に到達しました。つづきは制作中です' : 'つづきは制作中です';
     showPanel('おしまい', detail, 'もう一度遊ぶ', async () => {
       await prepareStart('room1');
       await startRun('room1');
@@ -361,6 +433,7 @@
       playClip();
       return;
     }
+    if (loadingScreen.handles(currentRoomId, room.next)) { changeRoom(currentRoomId, room.next); return; }
     if (Object.hasOwn(ROOMS, room.next)) {
       enterRoom(room.next);
       return;
@@ -429,7 +502,12 @@
       for (const player of players.values()) { player.deactivate(); player.stop(); }
       for (const entry of initialMovies.values()) entry.sound.stopScope();
       initialMovies.clear();
-      const ids = await preloader.load(id, (done, total) => {
+      const future = loadingScreen.config.routes.some(route => route.split(':')[1] === id);
+      const keep = new Set(future ? stageMedia.initialPaths(ROOMS[id]) : preloader.sequence(id).flatMap(roomId => preloader.paths(roomId)));
+      stageMedia.releaseExcept(keep);
+      for (const path of bufferedClips.keys()) if (!keep.has(path)) bufferedClips.delete(path);
+      if (future) await prepareStage(id);
+      const ids = future ? [] : await preloader.load(id, (done, total) => {
         message.textContent = '動画を準備しています（' + done + ' / ' + total + '）';
       });
       for (const [path, url] of preloader.resources) bufferedClips.set(path, url);

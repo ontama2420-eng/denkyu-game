@@ -33,6 +33,7 @@ class AdventurePlayer extends LayerPlayer {
   async makeTrack(layer, clipId, signal, keepPlaying) {
     const clip = this.room.clips[clipId];
     if (!clip) throw new Error('未登録の素材: ' + clipId);
+    if (this.resourceLoader) await this.ensureClip(clip, signal);
     const fallback = () => {
       this.fallbackUsed.add(clipId);
       return super.makeTrack(layer, clipId, signal, keepPlaying, {
@@ -180,7 +181,8 @@ class AdventurePlayer extends LayerPlayer {
     this.tapLayer.replaceChildren();
     for (const [id] of Object.entries(this.routes())) {
       const config = this.room.targets[id];
-      const [x, y, width, height] = config.rect;
+      if (config.followLayer && !this.tracks.has(config.followLayer)) continue;
+      const [x, y, width, height] = config.followLayer ? MediaPlacement.targetRect(config, this.tracks) : config.rect;
       const button = document.createElement('button');
       button.className = 'scene-target';
       button.dataset.target = id;
@@ -204,7 +206,7 @@ class AdventurePlayer extends LayerPlayer {
     this.debugOutput.textContent += '\n' + [
       ...variables, `操作可能: ${targets.join('・') || 'なし'}`,
       '再生状態: ' + [...this.tracks].map(([id, track]) => `${id}=${track.actionComplete ? '最終フレーム保持' : track.finished ? '再生終了' : track.clip.kind === 'image' || track.clip.still ? '静止表示' : '再生中'}`).join(' / '),
-      ...Object.keys(this.routes()).map(id => `${this.room.targets[id].label} 判定 [${this.room.targets[id].rect.join(', ')}]`),
+      ...Object.keys(this.routes()).map(id => `${this.room.targets[id].label} 判定 [${(this.room.targets[id].followLayer ? MediaPlacement.targetRect(this.room.targets[id], this.tracks) : this.room.targets[id].rect).join(', ')}]`),
       `独立再生中: ${[...this.actionLocks].join('・') || 'なし'}`,
       held.length && `最終フレーム保持: ${held.join('・')}`,
       this.fallbackUsed.size && `仮表示の素材: ${[...this.fallbackUsed].join('・')}`,

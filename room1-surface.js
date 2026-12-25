@@ -30,6 +30,8 @@ class Room1Surface {
     this.stage.classList.remove('room1-gpu');
   }
 
+  dispose() { this.hide(); this.renderer?.dispose(); this.renderer = null; }
+
   fallback() {
     this.hide();
     this.unavailable = true;
