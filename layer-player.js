@@ -116,7 +116,7 @@ class LayerPlayer {
       }
       if (revision !== this.revision) return;
       this.status.textContent = '';
-      if (Object.values(this.room.clips).some(clip => clip.chromaKey)) {
+      if (Object.values(this.room.clips).some(clip => clip.chromaKey && (!clip.fallback || this.resources.get(clip.src)))) {
         for (let i = 0; i < 2; i++) this.keySurfaces.push(new ChromaKeySurface(error => this.fail(error)));
       }
       this.audioVideos = Object.values(this.room.clips).filter(clip =>
@@ -222,8 +222,8 @@ class LayerPlayer {
     return source.src;
   }
 
-  async makeTrack(layer, clipId, signal, keepPlaying) {
-    const clip = this.room.clips[clipId];
+  async makeTrack(layer, clipId, signal, keepPlaying, clipOverride) {
+    const clip = clipOverride ?? this.room.clips[clipId];
     if (!clip) throw new Error('未登録の動画 ' + clipId);
     if (clip.placeholder && clip.kind !== 'image' && !(clip.duration > 0)) {
       throw new Error('仮動画のdurationは0より大きい秒数にしてください ' + clipId);
@@ -289,7 +289,10 @@ class LayerPlayer {
     // 将来の合成は、このトラック用ラッパー／描画アダプターを拡張する。
     this.hosts.get(layer).append(node);
     signal.addEventListener('abort', () => this.releaseTrack(track), { once: true });
-    if (!clip.placeholder && clip.kind !== 'screen') await this.firstFrame(node, signal, keepPlaying && !clip.still);
+    if (!clip.placeholder && clip.kind !== 'screen') {
+      try { await this.firstFrame(node, signal, keepPlaying && !clip.still); }
+      catch (error) { this.releaseTrack(track); throw error; }
+    }
     if (clip.still && node instanceof HTMLVideoElement) node.pause();
     if (signal.aborted) throw new DOMException('切り替えを中止', 'AbortError');
     const surfaceGroup = this.room.layers.find(item => item.id === layer).displaySurface;

@@ -1,7 +1,7 @@
 // 地続きの区間だけ、START前に必要な動画をそろえる。未登録ROOMは読まない。
 class RoomPreloader {
   constructor() {
-    this.continuous = ['room1', 'room2', 'room1.5', 'room3'];
+    this.continuous = ['room1', 'room2', 'room1.5', 'room2+', 'room3'];
     this.resources = new Map();
     this.pending = new Map();
   }
@@ -37,19 +37,24 @@ class RoomPreloader {
   async load(first, progress = () => {}) {
     const rooms = this.sequence(first);
     const paths = [...new Set(rooms.flatMap(id => this.paths(id)))];
+    const optional = new Set(rooms.flatMap(id => ROOMS[id].engine === 'layers'
+      ? Object.values(ROOMS[id].clips).filter(clip => clip.fallback && (clip.src || clip.sources)).map(clip => this.source(clip)) : []));
     let done = 0;
     progress(0, paths.length);
     await Promise.all(paths.map(async path => {
       if (!this.resources.has(path)) {
         if (!this.pending.has(path)) {
           const task = (async () => {
-            if (location.protocol === 'file:') { this.resources.set(path, path); return; }
+            if (location.protocol === 'file:') { this.resources.set(path, optional.has(path) ? null : path); return; }
             const controller = new AbortController();
             const timer = setTimeout(() => controller.abort(), 120000);
             try {
               const response = await fetch(path, { signal: controller.signal });
               if (!response.ok) throw new Error('動画を読み込めません: ' + path);
               this.resources.set(path, URL.createObjectURL(await response.blob()));
+            } catch (error) {
+              if (!optional.has(path)) throw error;
+              this.resources.set(path, null);
             } finally { clearTimeout(timer); }
           })();
           this.pending.set(path, task);

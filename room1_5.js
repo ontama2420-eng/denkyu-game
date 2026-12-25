@@ -6,7 +6,7 @@
   const video = (label, file, loop = false) => ({ label, src: path + file + '.mp4', loop });
   ROOMS['room1.5'] = {
     engine: 'layers',
-    next: 'room3',
+    next: 'room2+',
     initial: 'entering',
     debug: false,
     music: null,

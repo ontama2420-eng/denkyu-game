@@ -23,9 +23,10 @@
   let preparation;
   let finishPresentation = () => {};
   function playerFor(id) {
-    if (!players.has(id)) players.set(id, new LayerPlayer(stage, next => {
+    const Player = ROOMS[id].controller === 'adventure' ? AdventurePlayer : LayerPlayer;
+    if (!players.has(id)) players.set(id, new Player(stage, next => {
       if (Object.hasOwn(ROOMS, next)) enterRoom(next);
-      else finishRun();
+      else finishRun(next);
     }, audioManager));
     return players.get(id);
   }
@@ -326,7 +327,7 @@
     }
   }
 
-  function finishRun() {
+  function finishRun(nextRoomId) {
     room1Surface.hide();
     finishPresentation();
     transition?.abort();
@@ -346,7 +347,8 @@
       video.classList.remove('is-visible');
     }
     movie = null;
-    showPanel('おしまい', 'つづきは制作中です', 'もう一度遊ぶ', async () => {
+    const detail = nextRoomId === 'room4' ? 'ROOM4に到達しました。つづきは制作中です' : 'つづきは制作中です';
+    showPanel('おしまい', detail, 'もう一度遊ぶ', async () => {
       await prepareStart('room1');
       await startRun('room1');
     });
