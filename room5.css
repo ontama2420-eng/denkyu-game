@@ -1,0 +1,38 @@
+/* ROOM5の仮素材だけを描く。光は境界のある多角形で、フェードは使わない。 */
+.room5-placeholder{padding:0!important;overflow:visible;border-radius:0!important;}
+.room5-placeholder i{position:absolute;display:block;pointer-events:none;box-sizing:border-box;}
+.room5-placeholder .placeholder-label{position:absolute;top:3%;width:100%;z-index:5;color:#fff4d4;text-shadow:0 1px 3px #000;font-size:clamp(.5rem,1.2vmin,.9rem);}
+.room5-placeholder[data-art=background]{background:#18151a!important;}
+.room5-desk{inset:72% 0 0;background:#433126;border-top:5px solid #77604a;}
+.room5-bottle{left:65%;top:48%;width:16%;height:35%;border:8px solid #45566b;background:#263343;clip-path:polygon(18% 0,82% 0,100% 18%,100% 100%,0 100%,0 18%);}
+.room5-lamp-base{left:46%;top:28%;width:17%;height:4%;background:#7d796c;}
+.room5-lamp-arm{left:53%;top:8%;width:2%;height:23%;background:#8e8775;}
+.room5-lamp-head{left:43%;top:7%;width:21%;height:11%;background:#b6a67c;clip-path:polygon(18% 0,85% 12%,100% 80%,0 100%);}
+.room5-beam{inset:0;background:#e6d8a2;opacity:.18;}
+.room5-head{left:29%;top:7%;width:43%;height:29%;background:#ffe6a0;border-radius:50%;border:3px solid #b99a61;}
+.room5-body{left:38%;top:39%;width:25%;height:49%;background:#baa38a;clip-path:polygon(0 0,100% 0,100% 100%,60% 100%,50% 65%,40% 100%,0 100%);}
+.room5-arm{left:62%;top:42%;width:35%;height:8%;background:#d1ba98;transform:rotate(20deg);transform-origin:left;}
+.room5-self-light{inset:-8% -45% -5%;background:#f8e6ae;opacity:.12;clip-path:polygon(45% 0,65% 10%,100% 85%,70% 100%,0 86%,15% 30%);}
+.room5-held-cap{left:70%;top:35%;width:38%;height:11%;background:#c9b38a;border:3px solid #e7d9bd;}
+.room5-held-cap[hidden]{display:none;}
+.room5-swing-rope{left:48%;top:-120%;height:170%;width:3%;background:#cbb38a;}
+.room5-placeholder[data-mode=wave] .room5-arm{animation:room5-wave .3s ease-in-out infinite alternate;}
+.room5-placeholder[data-mode=peek]{animation:room5-peek var(--room5-duration,1.6s) ease-in-out both;transform-origin:50% 80%;}
+.room5-placeholder[data-mode=enter]{animation:room5-enter var(--room5-duration,2.5s) linear both;}
+.room5-note-stack{left:9%;top:8%;width:28%;height:28%;background:#e9cb78;border:4px solid #f7e2a5;box-shadow:7px 9px #9e854b;}
+.room5-note-ball,.room5-peel{width:12%;height:14%;background:#e9cb78;clip-path:polygon(20% 0,80% 8%,100% 50%,65% 100%,10% 85%,0 25%);}
+.room5-peel{left:14%;top:10%;width:28%;height:28%;}
+.room5-curtain{inset:0 0 0 0;background:#5b5967;clip-path:polygon(0 0,100% 0,90% 95%,68% 100%,40% 92%,0 100%);}
+.room5-rope-line{left:47%;top:10%;width:5%;height:80%;background:#c5b18a;}
+.room5-knot{left:24%;top:45%;width:51%;height:8%;border:5px solid #c5b18a;}
+.room5-placeholder[data-mode=untied] .room5-knot{display:none;}
+.room5-placeholder[data-mode=untying] .room5-knot{animation:room5-untie var(--room5-duration,1.6s) linear both;}
+.room5-cap{inset:0;background:#c9b38a;border:5px solid #e7d9bd;}
+.room5-scene .scene-debug{max-width:96%;max-height:48%;overflow:hidden;font-size:clamp(.5rem,1.25vmin,.8rem);}
+.light-mask-debug{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:95;}
+.light-mask-debug polygon{fill:none;stroke:#ffdf8a;stroke-width:5;stroke-dasharray:20 15;}
+.room5-scene.is-preparing *,.room5-paused *{animation-play-state:paused!important;}
+@keyframes room5-wave{from{transform:rotate(-55deg)}to{transform:rotate(-110deg)}}
+@keyframes room5-enter{from{transform:translateX(-400%)}to{transform:translateX(0)}}
+@keyframes room5-peek{0%,100%{transform:rotate(0)}45%{transform:rotate(18deg)}75%{transform:translateX(8%) rotate(-7deg)}}
+@keyframes room5-untie{from{transform:rotate(0)}to{transform:translate(60%,80%) rotate(80deg);opacity:0}}
