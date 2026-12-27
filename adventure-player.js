@@ -82,6 +82,8 @@ class AdventurePlayer extends LayerPlayer {
     if (!this.active || this.preparing || this.exitRequested) return {};
     const routes = {};
     for (const [name, action] of Object.entries(this.room.actions ?? {})) {
+      // 個別レイヤーへの切り替えが完了するまでは、その小物を操作しない（任意指定）。
+      if (action.requiresTrack && !this.tracks.has(action.layer)) continue;
       if (this.matches(action.when) && !this.variables[action.done] && !this.actionLocks.has(name)) routes[action.target] = { action: name };
     }
     if (!this.busy) {
