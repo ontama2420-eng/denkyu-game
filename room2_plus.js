@@ -55,16 +55,16 @@
       idle: video('立ち止まる.mp4', '立ち止まる', 0.9, true),
       clean: video('ガラス片付け.mp4', 'ガラス片付け', 1.4),
       // カバンはwearing.layersで動画開始と同じ描画フレームに消す。
-      wear: video('カバンを背負う.mp4', 'カバンを背負う', 1.8, false, actorFallback(true), { background2BehindActor: true }),
+      wear: video('カバンを背負う.mp4', 'カバンを背負う', 1.8, false, actorFallback(true), { background2BehindActor: true, src: path + 'カバンを背負う.mp4?v=room2plus-light-1' }),
       wearLight: video('カバンを背負う光.mp4', 'カバンを背負う光', 1.8, false, { rect: [0, 0, 2728, 2048], color: 'transparent' }, { audio: { enabled: false } }),
-      bagIdle: video('背負って待機.mp4', '背負って待機', 0.9, true, actorFallback(true), { background2BehindActor: true }),
+      bagIdle: video('背負って待機.mp4', '背負って待機', 0.9, true, actorFallback(true), { background2BehindActor: true, src: path + '背負って待機.mp4?v=room2plus-light-1' }),
       crackerMove: video('クラッカー移動.mp4', 'クラッカー移動', 1.2, false, { rect: cracker, color: '#e5ad82' }, {
         chromaKey: key, fallback: { placeholder: { rect: cracker, color: '#e5ad82' }, motionTo: [2220, 1030, 390, 330] },
       }),
       confettiMove: video('紙吹雪移動.mp4', '紙吹雪移動', 1.3, false, { rect: confetti, color: '#cb9fbf' }, {
         chromaKey: key, fallback: { placeholder: { rect: confetti, color: '#cb9fbf' }, motionTo: [2110, 1630, 540, 260] },
       }),
-      leave: video('退室.mp4', '退室', 1.8, false, actorFallback(true), { background2BehindActor: true }),
+      leave: video('退室.mp4', '退室', 1.8, false, actorFallback(true), { background2BehindActor: true, src: path + '退室.mp4?v=room2plus-light-1' }),
       leaveLight: video('退室光.mp4', '退室光', 1.8, false, { rect: [0, 0, 2728, 2048], color: 'transparent' }, { audio: { enabled: false } }),
       // 実素材の初期表示。背景は不透明、他の小物は既存クロマキーで透過する。
       background: { label: '背景1.jpg', kind: 'image', src: path + '背景1.jpg',
