@@ -1,4 +1,4 @@
-// ROOM2+の発見終了時に重い準備を残さない。次の6素材をSTART前に用意する。
+// ROOM2+の発見終了時に重い準備を残さない。次画面の素材をSTART前に用意する。
 class Room2PlusPlayer extends AdventurePlayer {
   constructor(...args){super(...args);this.nextFrames=new Map();}
   async start(id,callbacks={}){
@@ -81,6 +81,12 @@ class Room2PlusPlayer extends AdventurePlayer {
       });
     });
   }
+  showTrack(layer,track){
+    super.showTrack(layer,track);
+    if(track&&(layer==='bulb'||layer==='exit'))this.background2BehindActor=Boolean(track.clip.background2BehindActor);
+    const order=this.room.background2Order,host=this.hosts.get('background2');
+    if(order&&host)host.style.zIndex=String(this.background2BehindActor?order.carrying:order.normal);
+  }
   clearNextFrames(){
     // 受け渡し済みのトラックまでabortしない。表示中の資源は親クラスが解放する。
     if(this.nextFrameJob?.building)this.nextFrameJob.controller.abort();
@@ -89,5 +95,5 @@ class Room2PlusPlayer extends AdventurePlayer {
     this.nextFrames?.clear();
   }
   deactivate(){this.clearNextFrames();super.deactivate();}
-  stop(){this.clearNextFrames();super.stop();}
+  stop(){this.clearNextFrames();super.stop();this.background2BehindActor=false;}
 }

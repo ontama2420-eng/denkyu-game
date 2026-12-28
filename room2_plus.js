@@ -27,8 +27,11 @@
     audio: { bgm: null, ambience: [], sounds: {} },
     variables: { discovered: false, glassCleared: false, bagWorn: false, crackerMoved: false, confettiMoved: false },
     variableLabels: { discovered: '発見完了', glassCleared: 'ガラス片付け完了', bagWorn: 'カバン装着完了', crackerMoved: 'クラッカー移動完了', confettiMoved: '紙吹雪移動完了' },
+    // 背景2だけを装着開始時に奥へ移す。他の素材の深さは維持する。
+    background2Order: { normal: 15, carrying: 5 },
     layers: [
       { id: 'background', z: 0 }, { id: 'bulb', z: 10, displaySurface: 'room2-plus-bulb' },
+      { id: 'background2', z: 15 },
       { id: 'glass', z: 20 }, { id: 'cracker', z: 30 }, { id: 'confetti', z: 40 },
       { id: 'bag', z: 50 },
       // 前景の設定は保持するが、今回指定の通常構成では表示しない。
@@ -50,17 +53,20 @@
       idle: video('立ち止まる.mp4', '立ち止まる', 0.9, true),
       clean: video('ガラス片付け.mp4', 'ガラス片付け', 1.4),
       // カバンはwearing.layersで動画開始と同じ描画フレームに消す。
-      wear: video('カバンを背負う.mp4', 'カバンを背負う', 1.8, false, actorFallback(true)),
-      bagIdle: video('背負って待機.mp4', '背負って待機', 0.9, true, actorFallback(true)),
+      wear: video('カバンを背負う.mp4', 'カバンを背負う', 1.8, false, actorFallback(true), { background2BehindActor: true }),
+      bagIdle: video('背負って待機.mp4', '背負って待機', 0.9, true, actorFallback(true), { background2BehindActor: true }),
       crackerMove: video('クラッカー移動.mp4', 'クラッカー移動', 1.2, false, { rect: cracker, color: '#e5ad82' }, {
         chromaKey: key, fallback: { placeholder: { rect: cracker, color: '#e5ad82' }, motionTo: [2220, 1030, 390, 330] },
       }),
       confettiMove: video('紙吹雪移動.mp4', '紙吹雪移動', 1.3, false, { rect: confetti, color: '#cb9fbf' }, {
         chromaKey: key, fallback: { placeholder: { rect: confetti, color: '#cb9fbf' }, motionTo: [2110, 1630, 540, 260] },
       }),
-      leave: video('退室.mp4', '退室', 1.8, false, actorFallback(true)),
+      leave: video('退室.mp4', '退室', 1.8, false, actorFallback(true), { background2BehindActor: true }),
       // 実素材の初期表示。背景は不透明、他の小物は既存クロマキーで透過する。
-      background: still('背景.mp4', '背景', [0, 0, 2728, 2048], '#30291f', false),
+      background: { label: '背景1.jpg', kind: 'image', src: path + '背景1.jpg',
+        placement: { x: 0, y: 0, width: 2728, height: 2048, fit: 'fill' },
+        fallback: { kind: 'image', placeholder: { rect: [0, 0, 2728, 2048], color: '#000' } } },
+      background2: still('背景2.mp4', '背景2', [0, 0, 2728, 2048], 'transparent'),
       glassInitial: still('ガラス.mp4', 'ガラス', glass, '#c4e3e7'),
       bagInitial: still('カバン.mp4', 'カバン', bag, '#83adce'),
       crackerInitial: still('クラッカー.mp4', 'クラッカー', cracker, '#e5ad82'),
@@ -74,7 +80,7 @@
       },
       idleBare: {
         // 発見動画の終了後、すべての先頭フレームがそろってから一度に構成を切り替える。
-        layers: { background: 'background', bulb: 'idle', glass: 'glassInitial', cracker: 'crackerInitial', confetti: 'confettiInitial', bag: 'bagInitial', foreground: null, exit: null },
+        layers: { background: 'background', bulb: 'idle', background2: 'background2', glass: 'glassInitial', cracker: 'crackerInitial', confetti: 'confettiInitial', bag: 'bagInitial', foreground: null, exit: null },
         taps: { glass: { to: 'cleaning' }, bag: { to: 'cleaning' } },
       },
       cleaning: { layers: { glass: 'clean' }, ended: { glass: { set: { glassCleared: true }, to: 'idleClean' } } },
