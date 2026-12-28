@@ -26,7 +26,7 @@
   let preparation;
   let finishPresentation = () => {};
   function playerFor(id) {
-    const Player = ROOMS[id].controller === 'room5' ? Room5Player : ROOMS[id].controller === 'room4' ? Room4Player : ROOMS[id].controller === 'adventure' ? AdventurePlayer : LayerPlayer;
+    const Player = ROOMS[id].controller === 'room2plus' ? Room2PlusPlayer : ROOMS[id].controller === 'room5' ? Room5Player : ROOMS[id].controller === 'room4' ? Room4Player : ROOMS[id].controller === 'adventure' ? AdventurePlayer : LayerPlayer;
     if (!players.has(id)) players.set(id, new Player(stage, next => {
       changeRoom(id, next);
     }, audioManager));

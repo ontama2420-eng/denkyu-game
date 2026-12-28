@@ -23,7 +23,7 @@
     chromaKey: keyed ? key : undefined, fallback: { kind: 'image', placeholder: { rect, color } },
   });
   ROOMS['room2+'] = {
-    engine: 'layers', controller: 'adventure', next: 'room3', initial: 'discovery', debug: true,
+    engine: 'layers', controller: 'room2plus', next: 'room3', initial: 'discovery', debug: true,
     audio: { bgm: null, ambience: [], sounds: {} },
     variables: { discovered: false, glassCleared: false, bagWorn: false, crackerMoved: false, confettiMoved: false },
     variableLabels: { discovered: '発見完了', glassCleared: 'ガラス片付け完了', bagWorn: 'カバン装着完了', crackerMoved: 'クラッカー移動完了', confettiMoved: '紙吹雪移動完了' },
